@@ -1,0 +1,194 @@
+"""Music theory, note/chord/scale parsing, voicings, arpeggiation, and humanization."""
+
+from __future__ import annotations
+
+import re
+from typing import List, Optional, Tuple
+import numpy as np
+
+NOTE_TO_SEMITONE = {
+    "C": 0, "B#": 0,
+    "C#": 1, "Db": 1,
+    "D": 2,
+    "D#": 3, "Eb": 3,
+    "E": 4, "Fb": 4,
+    "F": 5, "E#": 5,
+    "F#": 6, "Gb": 6,
+    "G": 7,
+    "G#": 8, "Ab": 8,
+    "A": 9,
+    "A#": 10, "Bb": 10,
+    "B": 11, "Cb": 11,
+}
+
+CHORD_INTERVALS = {
+    "": [0, 4, 7],
+    "maj": [0, 4, 7],
+    "M": [0, 4, 7],
+    "m": [0, 3, 7],
+    "min": [0, 3, 7],
+    "dim": [0, 3, 6],
+    "aug": [0, 4, 8],
+    "+": [0, 4, 8],
+    "sus2": [0, 2, 7],
+    "sus4": [0, 5, 7],
+    "5": [0, 7],
+    "6": [0, 4, 7, 9],
+    "m6": [0, 3, 7, 9],
+    "7": [0, 4, 7, 10],
+    "maj7": [0, 4, 7, 11],
+    "M7": [0, 4, 7, 11],
+    "m7": [0, 3, 7, 10],
+    "min7": [0, 3, 7, 10],
+    "mMaj7": [0, 3, 7, 11],
+    "dim7": [0, 3, 6, 9],
+    "m7b5": [0, 3, 6, 10],
+    "add9": [0, 4, 7, 14],
+    "madd9": [0, 3, 7, 14],
+    "9": [0, 4, 7, 10, 14],
+    "maj9": [0, 4, 7, 11, 14],
+    "m9": [0, 3, 7, 10, 14],
+    "11": [0, 4, 7, 10, 14, 17],
+    "m11": [0, 3, 7, 10, 14, 17],
+    "13": [0, 4, 7, 10, 14, 21],
+    "maj13": [0, 4, 7, 11, 14, 21],
+    "7sus4": [0, 5, 7, 10],
+    "7b9": [0, 4, 7, 10, 13],
+    "7#9": [0, 4, 7, 10, 15],
+}
+
+SCALES = {
+    "major": [0, 2, 4, 5, 7, 9, 11],
+    "minor": [0, 2, 3, 5, 7, 8, 10],
+    "dorian": [0, 2, 3, 5, 7, 9, 10],
+    "phrygian": [0, 1, 3, 5, 7, 8, 10],
+    "lydian": [0, 2, 4, 6, 7, 9, 11],
+    "mixolydian": [0, 2, 4, 5, 7, 9, 10],
+    "harmonic_minor": [0, 2, 3, 5, 7, 8, 11],
+    "melodic_minor": [0, 2, 3, 5, 7, 9, 11],
+    "pentatonic_major": [0, 2, 4, 7, 9],
+    "pentatonic_minor": [0, 3, 5, 7, 10],
+    "blues": [0, 3, 5, 6, 7, 10],
+    "whole_tone": [0, 2, 4, 6, 8, 10],
+    "japanese_hirajoshi": [0, 2, 3, 7, 8],
+}
+
+_NOTE_RE = re.compile(r"^([A-Ga-g])([#b]?)(-?\d)$")
+_CHORD_RE = re.compile(r"^([A-Ga-g])([#b]?)([a-zA-Z0-9+#]*)(?:/([A-Ga-g][#b]?))?$")
+
+
+def note_to_midi(note: str | int) -> int:
+    """Convert a note name like 'C4', 'F#3', 'Bb2' or MIDI int to MIDI note number."""
+    if isinstance(note, (int, np.integer)):
+        return int(note)
+    s = str(note).strip()
+    if s.isdigit():
+        return int(s)
+    m = _NOTE_RE.match(s)
+    if not m:
+        raise ValueError(f"Invalid note name: {note!r}")
+    letter = m.group(1).upper()
+    acc = m.group(2)
+    octave = int(m.group(3))
+    semi = NOTE_TO_SEMITONE[letter + acc]
+    return (octave + 1) * 12 + semi
+
+
+def midi_to_freq(midi_note: float) -> float:
+    """Convert MIDI note (can be fractional for microtonal/pitch bend) to Hz."""
+    return 440.0 * (2.0 ** ((midi_note - 69.0) / 12.0))
+
+
+def parse_chord(symbol: str, default_octave: int = 4, inversion: int = 0, spread: bool = False) -> List[int]:
+    """Parse a chord symbol like 'Cmaj9', 'F#m7/A', 'Dm7b5' into a list of MIDI notes.
+
+    If a trailing octave digit is attached to a simple note (e.g. 'C4'), returns [note_to_midi].
+    """
+    s = symbol.strip()
+    # Check if it's a single note with octave first (e.g. C4, Eb3)
+    if _NOTE_RE.match(s):
+        return [note_to_midi(s)]
+
+    # Optional explicit octave suffix like "Cmaj7@3"
+    if "@" in s:
+        s, oct_str = s.rsplit("@", 1)
+        default_octave = int(oct_str)
+
+    m = _CHORD_RE.match(s)
+    if not m:
+        raise ValueError(f"Invalid chord symbol: {symbol!r}")
+    root_name = m.group(1).upper() + m.group(2)
+    quality = m.group(3)
+    bass_name = m.group(4)
+
+    if quality not in CHORD_INTERVALS:
+        raise ValueError(f"Unknown chord quality {quality!r} in {symbol!r}")
+
+    root_midi = (default_octave + 1) * 12 + NOTE_TO_SEMITONE[root_name]
+    notes = [root_midi + iv for iv in CHORD_INTERVALS[quality]]
+
+    # Apply inversion
+    for _ in range(max(0, inversion)):
+        notes[0] += 12
+        notes.sort()
+
+    # Optional open/drop-2 spread voicing for richer pads/keys
+    if spread and len(notes) >= 3:
+        notes[-2] -= 12
+        notes.sort()
+
+    # Slash chord bass note
+    if bass_name:
+        bass_semi = NOTE_TO_SEMITONE[bass_name[0].upper() + bass_name[1:]]
+        bass_midi = (default_octave) * 12 + bass_semi
+        while bass_midi >= notes[0]:
+            bass_midi -= 12
+        notes.insert(0, bass_midi)
+
+    return notes
+
+
+def parse_pitch_spec(spec: str | int | List[str | int], default_octave: int = 4) -> List[int]:
+    """Accept a single note, chord symbol, MIDI int, or list of notes/chords."""
+    if isinstance(spec, list):
+        out: List[int] = []
+        for item in spec:
+            out.extend(parse_pitch_spec(item, default_octave))
+        return sorted(set(out))
+    if isinstance(spec, (int, np.integer)):
+        return [int(spec)]
+    return parse_chord(str(spec), default_octave=default_octave)
+
+
+def humanize_timing_and_velocity(
+    start_sec: float,
+    velocity: float,
+    timing_jitter_ms: float = 0.0,
+    velocity_jitter: float = 0.0,
+    swing: float = 0.0,
+    beat_pos: float = 0.0,
+    bpm: float = 120.0,
+    rng: Optional[np.random.Generator] = None,
+) -> Tuple[float, float]:
+    """Apply realistic groove swing and subtle human micro-timing/velocity variation."""
+    if rng is None:
+        rng = np.random.default_rng()
+
+    # 16th-note swing: delay odd 16th notes (0.25, 0.75 of a beat)
+    swing_sec = 0.0
+    if swing > 0.0:
+        sub = (beat_pos * 4.0) % 2.0
+        if abs(sub - 1.0) < 0.15:
+            sixteenth_sec = (60.0 / bpm) / 4.0
+            swing_sec = swing * sixteenth_sec * 0.5
+
+    jitter_sec = 0.0
+    if timing_jitter_ms > 0.0:
+        jitter_sec = float(rng.normal(0.0, timing_jitter_ms / 1000.0))
+
+    new_start = max(0.0, start_sec + swing_sec + jitter_sec)
+    new_vel = velocity
+    if velocity_jitter > 0.0:
+        new_vel = float(np.clip(velocity + rng.normal(0.0, velocity_jitter), 0.05, 1.0))
+
+    return new_start, new_vel

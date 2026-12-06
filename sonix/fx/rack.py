@@ -1,0 +1,306 @@
+"""Studio FX rack powered by Spotify Pedalboard (C++) + custom studio DSP (Sidechain, M/S, Convolution, Ping-Pong, Tape)."""
+
+from __future__ import annotations
+
+from typing import List, Optional
+import numpy as np
+from scipy import signal
+import pedalboard as pb
+
+from ..schema import FxUnitSpec, SidechainSpec
+
+
+def apply_stereo_width(audio: np.ndarray, width: float = 1.0) -> np.ndarray:
+    """Mid-Side stereo width processing (0.0=mono, 1.0=unchanged, 1.5=wide)."""
+    if abs(width - 1.0) < 1e-4:
+        return audio
+    mid = 0.5 * (audio[0] + audio[1])
+    side = 0.5 * (audio[0] - audio[1]) * float(np.clip(width, 0.0, 2.5))
+    return np.stack([mid + side, mid - side], axis=0).astype(np.float32)
+
+
+def _apply_tape_saturation(audio: np.ndarray, drive: float = 0.3, mix: float = 1.0) -> np.ndarray:
+    """Warm asymmetric tape/tube saturation with subtle even harmonics."""
+    d = 1.0 + float(np.clip(drive, 0.0, 1.0)) * 4.5
+    # Slight DC bias creates warm 2nd-order even harmonics, then removed via highpass/mean
+    biased = audio * d + 0.08 * (d - 1.0)
+    sat = np.tanh(biased) / np.tanh(d)
+    sat -= np.mean(sat, axis=1, keepdims=True)
+    m = float(np.clip(mix, 0.0, 1.0))
+    return ((1.0 - m) * audio + m * sat).astype(np.float32)
+
+
+def _apply_ping_pong_delay(
+    audio: np.ndarray,
+    sr: int,
+    delay_ms: float = 375.0,
+    feedback: float = 0.42,
+    mix: float = 0.3,
+    damping_hz: float = 4200.0,
+) -> np.ndarray:
+    """Stereo ping-pong delay with warm feedback lowpass damping."""
+    delay_n = max(1, int(delay_ms * 0.001 * sr))
+    fb = float(np.clip(feedback, 0.0, 0.88))
+    m = float(np.clip(mix, 0.0, 1.0))
+    n = audio.shape[1]
+
+    # Lowpass filter for dark analog repeats
+    b, a = signal.butter(1, np.clip(damping_hz / (sr * 0.5), 0.01, 0.95), btype="low")
+    mono_in = 0.5 * (audio[0] + audio[1])
+
+    wet_l = np.zeros(n, dtype=np.float32)
+    wet_r = np.zeros(n, dtype=np.float32)
+    cur = signal.lfilter(b, a, mono_in).astype(np.float32)
+
+    tap = 1
+    gain = 1.0
+    while gain > 0.015 and tap * delay_n < n:
+        shift = tap * delay_n
+        chunk = cur[:n - shift] * gain
+        if tap % 2 == 1:
+            wet_l[shift:] += chunk
+        else:
+            wet_r[shift:] += chunk
+        cur = signal.lfilter(b, a, cur).astype(np.float32)
+        gain *= fb
+        tap += 1
+
+    out = np.stack([audio[0] + m * wet_l, audio[1] + m * wet_r], axis=0)
+    return out.astype(np.float32)
+
+
+def _generate_procedural_ir(sr: int, style: str = "hall", decay_sec: float = 2.0, damping: float = 0.5) -> np.ndarray:
+    """Synthesize a realistic stereo studio impulse response (room, hall, plate, cathedral)."""
+    rng = np.random.default_rng(1337)
+    n = max(int(0.2 * sr), int(decay_sec * sr))
+    t = np.arange(n, dtype=np.float64) / sr
+
+    ir = np.zeros((2, n), dtype=np.float64)
+    # Early reflections
+    er_times = [0.011, 0.019, 0.029, 0.041, 0.053, 0.071] if style != "room" else [0.006, 0.011, 0.018, 0.027]
+    for idx, et in enumerate(er_times):
+        pos = int(et * sr)
+        if pos < n:
+            amp = 0.65 * (0.78 ** idx)
+            ir[idx % 2, pos] += amp
+            ir[(idx + 1) % 2, min(n - 1, pos + int(0.002 * sr))] += amp * 0.6
+
+    # Diffuse exponentially decaying stereo tail
+    tau = decay_sec / 6.0
+    env = (1.0 - np.exp(-t / 0.015)) * np.exp(-t / max(0.05, tau))
+    nl = rng.normal(0.0, 1.0, n)
+    nr = rng.normal(0.0, 1.0, n)
+
+    # High-frequency damping
+    cut = np.clip(9500.0 * (1.0 - 0.72 * damping), 1200.0, sr * 0.45)
+    b, a = signal.butter(2, cut / (sr * 0.5), btype="low")
+    nl = signal.lfilter(b, a, nl)
+    nr = signal.lfilter(b, a, nr)
+
+    ir[0] += nl * env * 0.35
+    ir[1] += nr * env * 0.35
+    # Normalize by total L2 energy per channel so convolution stays at unity gain
+    energy = np.sqrt(0.5 * (np.sum(ir[0] ** 2) + np.sum(ir[1] ** 2))) + 1e-9
+    return (ir / energy * 0.75).astype(np.float32)
+
+
+def _apply_convolution_reverb(
+    audio: np.ndarray,
+    sr: int,
+    ir_path: Optional[str] = None,
+    style: str = "hall",
+    decay_sec: float = 2.0,
+    damping: float = 0.5,
+    mix: float = 0.25,
+) -> np.ndarray:
+    """Convolution reverb using custom WAV IR or procedural studio IR."""
+    if ir_path:
+        from ..engines.sampler import load_audio_stereo
+        ir = load_audio_stereo(ir_path, sr)
+    else:
+        ir = _generate_procedural_ir(sr, style=style, decay_sec=decay_sec, damping=damping)
+
+    wet_l = signal.fftconvolve(audio[0], ir[0], mode="full")[:audio.shape[1]]
+    wet_r = signal.fftconvolve(audio[1], ir[1], mode="full")[:audio.shape[1]]
+    m = float(np.clip(mix, 0.0, 1.0))
+    return np.stack(
+        [(1.0 - m) * audio[0] + m * wet_l, (1.0 - m) * audio[1] + m * wet_r],
+        axis=0,
+    ).astype(np.float32)
+
+
+def apply_sidechain(
+    target: np.ndarray,
+    trigger: np.ndarray,
+    sr: int,
+    spec: SidechainSpec,
+) -> np.ndarray:
+    """Envelope-following sidechain ducking (e.g., kick pumping bass/pads)."""
+    n = min(target.shape[1], trigger.shape[1])
+    trig_mono = np.max(np.abs(trigger[:, :n]), axis=0).astype(np.float64)
+
+    # Smooth attack/release envelope follower
+    att_coeff = np.exp(-1.0 / max(1.0, spec.attack_ms * 0.001 * sr))
+    rel_coeff = np.exp(-1.0 / max(1.0, spec.release_ms * 0.001 * sr))
+    # Block-decimated envelope for speed (64 samples = 1.3ms resolution at 48kHz)
+    hop = 64
+    n_blocks = (n + hop - 1) // hop
+    env_blk = np.zeros(n_blocks, dtype=np.float64)
+    att_b = att_coeff ** hop
+    rel_b = rel_coeff ** hop
+    cur = 0.0
+    for i in range(n_blocks):
+        peak = float(np.max(trig_mono[i * hop:min(n, (i + 1) * hop)]))
+        if peak > cur:
+            cur = att_b * cur + (1.0 - att_b) * peak
+        else:
+            cur = rel_b * cur + (1.0 - rel_b) * peak
+        env_blk[i] = cur
+
+    env = np.interp(np.arange(n), np.arange(n_blocks) * hop, env_blk)
+    env_db = 20.0 * np.log10(env + 1e-9)
+    over_db = np.maximum(0.0, env_db - spec.threshold_db)
+    gr_db = -over_db * (1.0 - 1.0 / max(1.0, spec.ratio))
+    gr_db = np.maximum(gr_db, spec.depth_db)
+    gain = (10.0 ** (gr_db / 20.0)).astype(np.float32)
+
+    out = target.copy()
+    out[:, :n] *= gain[None, :]
+    return out
+
+
+def apply_fx_chain(audio: np.ndarray, sr: int, fx_list: List[FxUnitSpec], bpm: float = 120.0) -> np.ndarray:
+    """Process stereo (2, N) float32 audio through an ordered rack of C++ Pedalboard & custom FX."""
+    if not fx_list:
+        return audio
+
+    cur = np.ascontiguousarray(audio, dtype=np.float32)
+    board_plugins = []
+
+    def _flush_board():
+        nonlocal cur, board_plugins
+        if board_plugins:
+            board = pb.Pedalboard(board_plugins)
+            cur = board(cur, sr)
+            board_plugins = []
+
+    for unit in fx_list:
+        if unit.bypass:
+            continue
+        t = unit.type.lower().strip()
+        p = unit.params
+
+        if t == "highpass":
+            board_plugins.append(pb.HighpassFilter(cutoff_frequency_hz=float(p.get("cutoff_hz", 80.0))))
+        elif t == "lowpass":
+            board_plugins.append(pb.LowpassFilter(cutoff_frequency_hz=float(p.get("cutoff_hz", 8000.0))))
+        elif t == "peak_eq":
+            board_plugins.append(pb.PeakFilter(
+                cutoff_frequency_hz=float(p.get("freq_hz", 1000.0)),
+                gain_db=float(p.get("gain_db", 0.0)),
+                q=float(p.get("q", 1.0)),
+            ))
+        elif t == "low_shelf":
+            board_plugins.append(pb.LowShelfFilter(
+                cutoff_frequency_hz=float(p.get("freq_hz", 120.0)),
+                gain_db=float(p.get("gain_db", 0.0)),
+                q=float(p.get("q", 0.707)),
+            ))
+        elif t == "high_shelf":
+            board_plugins.append(pb.HighShelfFilter(
+                cutoff_frequency_hz=float(p.get("freq_hz", 8000.0)),
+                gain_db=float(p.get("gain_db", 0.0)),
+                q=float(p.get("q", 0.707)),
+            ))
+        elif t == "compressor":
+            board_plugins.append(pb.Compressor(
+                threshold_db=float(p.get("threshold_db", -18.0)),
+                ratio=float(p.get("ratio", 3.5)),
+                attack_ms=float(p.get("attack_ms", 10.0)),
+                release_ms=float(p.get("release_ms", 120.0)),
+            ))
+        elif t == "limiter":
+            board_plugins.append(pb.Limiter(
+                threshold_db=float(p.get("threshold_db", -1.0)),
+                release_ms=float(p.get("release_ms", 80.0)),
+            ))
+        elif t == "reverb":
+            board_plugins.append(pb.Reverb(
+                room_size=float(p.get("room_size", 0.55)),
+                damping=float(p.get("damping", 0.5)),
+                wet_level=float(p.get("wet", 0.28)),
+                dry_level=float(p.get("dry", 0.82)),
+                width=float(p.get("width", 1.0)),
+            ))
+        elif t == "delay":
+            delay_sec = float(p.get("delay_sec", (60.0 / bpm) * float(p.get("beats", 0.5))))
+            board_plugins.append(pb.Delay(
+                delay_seconds=delay_sec,
+                feedback=float(p.get("feedback", 0.35)),
+                mix=float(p.get("mix", 0.25)),
+            ))
+        elif t == "chorus":
+            board_plugins.append(pb.Chorus(
+                rate_hz=float(p.get("rate_hz", 1.0)),
+                depth=float(p.get("depth", 0.25)),
+                mix=float(p.get("mix", 0.35)),
+            ))
+        elif t == "phaser":
+            board_plugins.append(pb.Phaser(
+                rate_hz=float(p.get("rate_hz", 0.6)),
+                depth=float(p.get("depth", 0.5)),
+                mix=float(p.get("mix", 0.4)),
+            ))
+        elif t == "distortion":
+            board_plugins.append(pb.Distortion(drive_db=float(p.get("drive_db", 12.0))))
+        elif t == "bitcrush":
+            board_plugins.append(pb.Bitcrush(bit_depth=float(p.get("bit_depth", 8.0))))
+        elif t == "pitch_shift":
+            board_plugins.append(pb.PitchShift(semitones=float(p.get("semitones", 0.0))))
+        elif t == "gain":
+            board_plugins.append(pb.Gain(gain_db=float(p.get("gain_db", 0.0))))
+        elif t == "gate":
+            board_plugins.append(pb.NoiseGate(
+                threshold_db=float(p.get("threshold_db", -40.0)),
+                ratio=float(p.get("ratio", 4.0)),
+                attack_ms=float(p.get("attack_ms", 2.0)),
+                release_ms=float(p.get("release_ms", 80.0)),
+            ))
+        elif t == "vst3":
+            plugin_path = p.get("path")
+            if not plugin_path:
+                raise ValueError("VST3 FX requires params.path")
+            vst = pb.load_plugin(plugin_path)
+            for k, v in p.get("plugin_params", {}).items():
+                if hasattr(vst, k):
+                    setattr(vst, k, v)
+            board_plugins.append(vst)
+        elif t == "saturation":
+            _flush_board()
+            cur = _apply_tape_saturation(cur, drive=float(p.get("drive", 0.3)), mix=float(p.get("mix", 1.0)))
+        elif t == "stereo_width":
+            _flush_board()
+            cur = apply_stereo_width(cur, width=float(p.get("width", 1.0)))
+        elif t == "ping_pong_delay":
+            _flush_board()
+            delay_ms = float(p.get("delay_ms", (60000.0 / bpm) * float(p.get("beats", 0.75))))
+            cur = _apply_ping_pong_delay(
+                cur, sr,
+                delay_ms=delay_ms,
+                feedback=float(p.get("feedback", 0.4)),
+                mix=float(p.get("mix", 0.28)),
+                damping_hz=float(p.get("damping_hz", 4200.0)),
+            )
+        elif t == "convolution_reverb":
+            _flush_board()
+            cur = _apply_convolution_reverb(
+                cur, sr,
+                ir_path=p.get("ir_path"),
+                style=p.get("style", "hall"),
+                decay_sec=float(p.get("decay_sec", 2.0)),
+                damping=float(p.get("damping", 0.5)),
+                mix=float(p.get("mix", 0.25)),
+            )
+
+    _flush_board()
+    return cur.astype(np.float32)

@@ -1,0 +1,156 @@
+name: midnight_velvet_lofi
+bpm: 84
+sample_rate: 48000
+duration_beats: 16
+tail_seconds: 2.5
+seed: 108
+
+buses:
+  - name: studio_room
+    volume_db: -4.0
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 220 }
+      - type: convolution_reverb
+        params: { style: hall, decay_sec: 2.2, damping: 0.6, mix: 1.0 }
+  - name: tape_delay
+    volume_db: -6.0
+    fx:
+      - type: ping_pong_delay
+        params: { beats: 0.75, feedback: 0.38, mix: 1.0, damping_hz: 3200 }
+
+tracks:
+  - name: drums
+    instrument:
+      engine: drums
+      preset: lofi
+    volume_db: -1.5
+    humanize_ms: 6.5
+    humanize_velocity: 0.08
+    swing: 0.28
+    patterns:
+      - drum: kick
+        pattern: "X..o..x...X..g.."
+        repeat: 4
+      - drum: snare
+        pattern: "....X.......X..g"
+        repeat: 4
+      - drum: hihat_closed
+        pattern: "x.o.x.o.x.o.x.o."
+        repeat: 4
+      - drum: shaker
+        pattern: "..g...g...g...g."
+        repeat: 4
+    fx:
+      - type: saturation
+        params: { drive: 0.28, mix: 0.7 }
+      - type: compressor
+        params: { threshold_db: -14, ratio: 3.0, attack_ms: 12, release_ms: 90 }
+    sends:
+      studio_room: -14.0
+
+  - name: rhodes_chords
+    instrument:
+      engine: synth
+      preset: rhodes_ep
+    volume_db: -4.5
+    pan: -0.18
+    humanize_ms: 8.0
+    humanize_velocity: 0.06
+    sidechain:
+      source_track: drums
+      threshold_db: -20
+      depth_db: -4.5
+      release_ms: 160
+    notes:
+      - { beat: 0.0,  duration: 3.8, pitch: "Dm9",   octave: 4, velocity: 0.76, strum_ms: 22, spread: true }
+      - { beat: 4.0,  duration: 3.8, pitch: "G13",   octave: 3, velocity: 0.74, strum_ms: 20, spread: true }
+      - { beat: 8.0,  duration: 3.8, pitch: "Cmaj9", octave: 4, velocity: 0.78, strum_ms: 24, spread: true }
+      - { beat: 12.0, duration: 3.8, pitch: "A7b9",  octave: 3, velocity: 0.72, strum_ms: 18, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 140 }
+      - type: lowpass
+        params: { cutoff_hz: 4600 }
+      - type: chorus
+        params: { rate_hz: 0.7, depth: 0.22, mix: 0.3 }
+      - type: saturation
+        params: { drive: 0.22, mix: 0.6 }
+    sends:
+      studio_room: -8.0
+      tape_delay: -12.0
+
+  - name: moog_bass
+    instrument:
+      engine: synth
+      preset: moog_bass
+    volume_db: -3.5
+    sidechain:
+      source_track: drums
+      threshold_db: -18
+      depth_db: -6.0
+      release_ms: 130
+    notes:
+      - { beat: 0.0,  duration: 1.5, pitch: "D2", velocity: 0.85 }
+      - { beat: 2.0,  duration: 1.5, pitch: "A1", velocity: 0.75 }
+      - { beat: 4.0,  duration: 1.5, pitch: "G1", velocity: 0.86 }
+      - { beat: 6.5,  duration: 1.0, pitch: "B1", velocity: 0.74 }
+      - { beat: 8.0,  duration: 1.5, pitch: "C2", velocity: 0.88 }
+      - { beat: 10.5, duration: 1.0, pitch: "G1", velocity: 0.76 }
+      - { beat: 12.0, duration: 2.0, pitch: "A1", velocity: 0.84 }
+      - { beat: 14.5, duration: 1.2, pitch: "C#2", velocity: 0.78 }
+    fx:
+      - type: lowpass
+        params: { cutoff_hz: 700 }
+      - type: saturation
+        params: { drive: 0.3, mix: 0.7 }
+
+  - name: acoustic_guitar_lead
+    instrument:
+      engine: synth
+      preset: acoustic_guitar
+    volume_db: -6.5
+    pan: 0.28
+    humanize_ms: 7.0
+    humanize_velocity: 0.09
+    notes:
+      - { beat: 1.5,  duration: 0.75, pitch: "A4", velocity: 0.72 }
+      - { beat: 2.25, duration: 0.5,  pitch: "C5", velocity: 0.78 }
+      - { beat: 3.0,  duration: 1.0,  pitch: "E5", velocity: 0.82 }
+      - { beat: 5.5,  duration: 0.75, pitch: "D5", velocity: 0.74 }
+      - { beat: 6.5,  duration: 1.2,  pitch: "B4", velocity: 0.76 }
+      - { beat: 9.5,  duration: 0.75, pitch: "G4", velocity: 0.70 }
+      - { beat: 10.5, duration: 0.75, pitch: "B4", velocity: 0.75 }
+      - { beat: 11.25, duration: 1.5, pitch: "D5", velocity: 0.80 }
+      - { beat: 13.5, duration: 1.8,  pitch: "C#5", velocity: 0.72 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 180 }
+      - type: peak_eq
+        params: { freq_hz: 2600, gain_db: 2.0, q: 1.2 }
+    sends:
+      studio_room: -7.0
+      tape_delay: -9.0
+
+  - name: warm_pad
+    instrument:
+      engine: synth
+      preset: warm_pad
+    volume_db: -11.0
+    notes:
+      - { beat: 0.0, duration: 8.0, pitch: "Dm7", octave: 4, velocity: 0.65, spread: true }
+      - { beat: 8.0, duration: 8.0, pitch: "Cmaj7", octave: 4, velocity: 0.65, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+      - type: stereo_width
+        params: { width: 1.35 }
+    sends:
+      studio_room: -6.0
+
+master:
+  target_lufs: -14.0
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.22
+  stereo_width: 1.08

@@ -1,0 +1,574 @@
+"""Studio-grade multi-engine stereo synthesizer (PolyBLEP Unison, 4-Op FM, Physical Modeling, Additive)."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Tuple
+import numpy as np
+from scipy import signal
+
+from ..theory import midi_to_freq
+
+
+def _adsr_envelope(
+    n_samples: int,
+    sr: int,
+    attack: float = 0.01,
+    decay: float = 0.2,
+    sustain: float = 0.7,
+    release: float = 0.3,
+    hold_samples: int | None = None,
+) -> np.ndarray:
+    """Smooth exponential-curved ADSR envelope."""
+    if hold_samples is None:
+        hold_samples = max(1, n_samples - int(release * sr))
+    a_n = max(1, int(attack * sr))
+    d_n = max(1, int(decay * sr))
+    r_n = max(1, int(release * sr))
+
+    total = max(n_samples, hold_samples + r_n)
+    env = np.zeros(total, dtype=np.float32)
+
+    # Attack (smooth concave curve)
+    a_end = min(a_n, hold_samples)
+    if a_end > 0:
+        t = np.linspace(0.0, 1.0, a_end, endpoint=False, dtype=np.float32)
+        env[:a_end] = 1.0 - (1.0 - t) ** 2
+
+    # Decay (exponential)
+    d_start = a_end
+    d_end = min(d_start + d_n, hold_samples)
+    if d_end > d_start:
+        t = np.linspace(0.0, 1.0, d_end - d_start, endpoint=False, dtype=np.float32)
+        env[d_start:d_end] = sustain + (1.0 - sustain) * np.exp(-4.5 * t)
+
+    # Sustain
+    if hold_samples > d_end:
+        env[d_end:hold_samples] = sustain
+
+    # Release (exponential from current level)
+    rel_level = env[hold_samples - 1] if hold_samples > 0 else sustain
+    r_end = min(total, hold_samples + r_n)
+    if r_end > hold_samples:
+        t = np.linspace(0.0, 1.0, r_end - hold_samples, endpoint=False, dtype=np.float32)
+        env[hold_samples:r_end] = rel_level * np.exp(-5.5 * t)
+
+    return env[:total]
+
+
+def _polyblep(phase: np.ndarray, dt: np.ndarray) -> np.ndarray:
+    """Vectorized PolyBLEP residual for anti-aliased oscillators."""
+    blep = np.zeros_like(phase)
+    m1 = phase < dt
+    if np.any(m1):
+        t = phase[m1] / np.maximum(dt[m1], 1e-12)
+        blep[m1] = t + t - t * t - 1.0
+    m2 = phase > (1.0 - dt)
+    if np.any(m2):
+        t = (phase[m2] - 1.0) / np.maximum(dt[m2], 1e-12)
+        blep[m2] = t * t + t + t + 1.0
+    return blep
+
+
+def _oscillator(wave: str, phase: np.ndarray, dt: np.ndarray, pulse_width: float = 0.5) -> np.ndarray:
+    """Anti-aliased oscillator (phase in [0, 1))."""
+    if wave == "sine":
+        return np.sin(2.0 * np.pi * phase).astype(np.float32)
+    if wave == "triangle":
+        tri = 4.0 * np.abs(phase - 0.5) - 1.0
+        return tri.astype(np.float32)
+    if wave == "saw":
+        raw = 2.0 * phase - 1.0
+        return (raw - _polyblep(phase, dt)).astype(np.float32)
+    if wave in ("square", "pulse"):
+        pw = np.clip(pulse_width, 0.05, 0.95)
+        raw = np.where(phase < pw, 1.0, -1.0)
+        p2 = (phase + (1.0 - pw)) % 1.0
+        return (raw + _polyblep(phase, dt) - _polyblep(p2, dt)).astype(np.float32)
+    # Default warm saw-sine hybrid
+    raw = 2.0 * phase - 1.0
+    return (0.7 * (raw - _polyblep(phase, dt)) + 0.3 * np.sin(2.0 * np.pi * phase)).astype(np.float32)
+
+
+def _dynamic_lowpass(
+    stereo: np.ndarray,
+    sr: int,
+    cutoff_env: np.ndarray,
+    resonance: float = 0.2,
+    drive: float = 1.0,
+) -> np.ndarray:
+    """Block-processed resonant lowpass filter with smooth cutoff modulation and analog drive."""
+    n = stereo.shape[1]
+    out = np.zeros_like(stereo)
+    if drive > 1.01:
+        stereo = np.tanh(stereo * drive) / np.tanh(drive)
+
+    block = 256
+    nyq = sr * 0.49
+    q = 0.707 + np.clip(resonance, 0.0, 0.95) * 6.5
+
+    zi_l = None
+    zi_r = None
+    for i in range(0, n, block):
+        end = min(i + block, n)
+        fc = float(np.clip(np.mean(cutoff_env[i:end]), 35.0, nyq))
+        w0 = 2.0 * np.pi * fc / sr
+        cos_w0 = np.cos(w0)
+        alpha = np.sin(w0) / (2.0 * q)
+        b0 = (1.0 - cos_w0) * 0.5
+        b1 = 1.0 - cos_w0
+        b2 = (1.0 - cos_w0) * 0.5
+        a0 = 1.0 + alpha
+        a1 = -2.0 * cos_w0
+        a2 = 1.0 - alpha
+        b = np.array([b0 / a0, b1 / a0, b2 / a0], dtype=np.float64)
+        a = np.array([1.0, a1 / a0, a2 / a0], dtype=np.float64)
+
+        if zi_l is None:
+            zi_l = signal.lfilter_zi(b, a) * stereo[0, i]
+            zi_r = signal.lfilter_zi(b, a) * stereo[1, i]
+        out[0, i:end], zi_l = signal.lfilter(b, a, stereo[0, i:end], zi=zi_l)
+        out[1, i:end], zi_r = signal.lfilter(b, a, stereo[1, i:end], zi=zi_r)
+
+    return out.astype(np.float32)
+
+
+def _synth_subtractive(
+    freq: float,
+    dur_sec: float,
+    vel: float,
+    sr: int,
+    p: Dict[str, Any],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """PolyBLEP Unison Subtractive Synth with analog drift, sub-osc, and dynamic filter."""
+    attack = p.get("attack", 0.015)
+    decay = p.get("decay", 0.3)
+    sustain = p.get("sustain", 0.7)
+    release = p.get("release", 0.35)
+    hold_n = max(1, int(dur_sec * sr))
+    env = _adsr_envelope(hold_n + int(release * sr), sr, attack, decay, sustain, release, hold_n)
+    n = len(env)
+    t = np.arange(n, dtype=np.float64) / sr
+
+    unison = int(p.get("unison", 3))
+    detune_cents = float(p.get("detune_cents", 12.0))
+    stereo_spread = float(p.get("stereo_spread", 0.7))
+    wave = p.get("wave", "saw")
+    wave2 = p.get("wave2", None)
+    wave2_semis = float(p.get("wave2_semitones", 0.0))
+    wave2_mix = float(p.get("wave2_mix", 0.35))
+    sub_mix = float(p.get("sub_mix", 0.2))
+    noise_mix = float(p.get("noise_mix", 0.0))
+    pw = float(p.get("pulse_width", 0.5))
+    drift_hz = float(p.get("analog_drift", 0.35))
+    vibrato_hz = float(p.get("vibrato_hz", 0.0))
+    vibrato_cents = float(p.get("vibrato_cents", 0.0))
+
+    # Pitch bend support
+    bend = float(p.get("pitch_bend_semitones", 0.0))
+    bend_curve = np.linspace(0.0, bend, n, dtype=np.float64) if abs(bend) > 1e-4 else 0.0
+
+    stereo = np.zeros((2, n), dtype=np.float32)
+    if unison <= 1:
+        detunes = [0.0]
+        pans = [0.0]
+    else:
+        detunes = np.linspace(-detune_cents, detune_cents, unison)
+        pans = np.linspace(-stereo_spread, stereo_spread, unison)
+
+    for det, pan in zip(detunes, pans):
+        drift = drift_hz * np.sin(2.0 * np.pi * (0.4 + rng.random() * 0.6) * t + rng.random() * 6.28)
+        vib = 0.0
+        if vibrato_hz > 0 and vibrato_cents > 0:
+            vib_fade = np.minimum(1.0, t / 0.35)
+            vib = vibrato_cents * vib_fade * np.sin(2.0 * np.pi * vibrato_hz * t)
+        f_inst = freq * (2.0 ** ((det + drift + vib) / 1200.0 + bend_curve / 12.0))
+        dt = f_inst / sr
+        phase = (np.cumsum(dt) + rng.random()) % 1.0
+        sig = _oscillator(wave, phase, dt, pw)
+
+        if wave2:
+            f2 = f_inst * (2.0 ** (wave2_semis / 12.0))
+            dt2 = f2 / sr
+            ph2 = (np.cumsum(dt2) + rng.random()) % 1.0
+            sig = (1.0 - wave2_mix) * sig + wave2_mix * _oscillator(wave2, ph2, dt2, pw)
+
+        # Constant-power pan
+        angle = (pan + 1.0) * 0.25 * np.pi
+        stereo[0] += sig * np.cos(angle)
+        stereo[1] += sig * np.sin(angle)
+
+    stereo /= np.sqrt(max(1, unison))
+
+    # Sub-oscillator (1 octave down, centered)
+    if sub_mix > 0.0:
+        f_sub = freq * 0.5 * (2.0 ** (bend_curve / 12.0))
+        ph_sub = np.cumsum(f_sub / sr) % 1.0
+        sub = np.sin(2.0 * np.pi * ph_sub).astype(np.float32) * sub_mix
+        stereo[0] += sub * 0.707
+        stereo[1] += sub * 0.707
+
+    # Optional breath/analog noise
+    if noise_mix > 0.0:
+        stereo += rng.normal(0.0, noise_mix, size=(2, n)).astype(np.float32)
+
+    # Dynamic filter envelope
+    base_cut = float(p.get("cutoff_hz", 2400.0))
+    env_amt = float(p.get("filter_env_hz", 3200.0)) * (0.4 + 0.6 * vel)
+    f_att = float(p.get("filter_attack", 0.01))
+    f_dec = float(p.get("filter_decay", 0.35))
+    f_sus = float(p.get("filter_sustain", 0.25))
+    f_rel = float(p.get("filter_release", release))
+    f_env = _adsr_envelope(n, sr, f_att, f_dec, f_sus, f_rel, hold_n)[:n]
+    keytrack = float(p.get("keytrack", 0.35))
+    cutoff_curve = base_cut * ((freq / 261.63) ** keytrack) + env_amt * f_env
+
+    stereo = _dynamic_lowpass(
+        stereo,
+        sr,
+        cutoff_curve,
+        resonance=float(p.get("resonance", 0.22)),
+        drive=float(p.get("drive", 1.15)),
+    )
+
+    stereo *= (env * (0.25 + 0.75 * vel))[None, :]
+    return stereo
+
+
+def _synth_fm(
+    freq: float,
+    dur_sec: float,
+    vel: float,
+    sr: int,
+    p: Dict[str, Any],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """4-Operator FM / Phase-Modulation Synth (Rhodes, Bells, Plucks, FM Bass)."""
+    attack = p.get("attack", 0.004)
+    decay = p.get("decay", 0.8)
+    sustain = p.get("sustain", 0.25)
+    release = p.get("release", 0.5)
+    hold_n = max(1, int(dur_sec * sr))
+    amp_env = _adsr_envelope(hold_n + int(release * sr), sr, attack, decay, sustain, release, hold_n)
+    n = len(amp_env)
+    t = np.arange(n, dtype=np.float64) / sr
+
+    mod1_ratio = float(p.get("mod1_ratio", 1.0))
+    mod1_index = float(p.get("mod1_index", 2.2)) * (0.35 + 0.65 * vel)
+    mod1_decay = float(p.get("mod1_decay", 0.45))
+
+    mod2_ratio = float(p.get("mod2_ratio", 14.0))
+    mod2_index = float(p.get("mod2_index", 0.6)) * vel
+    mod2_decay = float(p.get("mod2_decay", 0.06))
+
+    car2_ratio = float(p.get("car2_ratio", 2.0))
+    car2_mix = float(p.get("car2_mix", 0.2))
+    detune_hz = float(p.get("stereo_detune_hz", 0.6))
+
+    m1_env = np.exp(-t / max(0.005, mod1_decay))
+    m2_env = np.exp(-t / max(0.003, mod2_decay))
+
+    # Slight stereo chorus via micro-detuned L/R carriers
+    stereo = np.zeros((2, n), dtype=np.float32)
+    for ch, df in enumerate((-detune_hz * 0.5, detune_hz * 0.5)):
+        fc = freq + df
+        m2 = mod2_index * m2_env * np.sin(2.0 * np.pi * fc * mod2_ratio * t)
+        m1 = mod1_index * m1_env * np.sin(2.0 * np.pi * fc * mod1_ratio * t + m2)
+        c1 = np.sin(2.0 * np.pi * fc * t + m1)
+        c2 = np.sin(2.0 * np.pi * fc * car2_ratio * t + 0.5 * m1)
+        stereo[ch] = ((1.0 - car2_mix) * c1 + car2_mix * c2).astype(np.float32)
+
+    # Optional tremolo (classic Rhodes vibe)
+    trem_hz = float(p.get("tremolo_hz", 0.0))
+    trem_depth = float(p.get("tremolo_depth", 0.0))
+    if trem_hz > 0 and trem_depth > 0:
+        lfo_l = 1.0 - trem_depth * 0.5 * (1.0 + np.sin(2.0 * np.pi * trem_hz * t))
+        lfo_r = 1.0 - trem_depth * 0.5 * (1.0 - np.sin(2.0 * np.pi * trem_hz * t))
+        stereo[0] *= lfo_l.astype(np.float32)
+        stereo[1] *= lfo_r.astype(np.float32)
+
+    if p.get("cutoff_hz", 18000.0) < 16000.0:
+        cut = np.full(n, float(p["cutoff_hz"]), dtype=np.float32)
+        stereo = _dynamic_lowpass(stereo, sr, cut, resonance=0.1, drive=float(p.get("drive", 1.1)))
+
+    stereo *= (amp_env * (0.25 + 0.75 * vel))[None, :]
+    return stereo
+
+
+def _synth_physical_pluck(
+    freq: float,
+    dur_sec: float,
+    vel: float,
+    sr: int,
+    p: Dict[str, Any],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Extended Karplus-Strong physical modeling for acoustic guitar, harp, bass, kalimba."""
+    release = float(p.get("release", 0.8))
+    n = max(1, int((dur_sec + release) * sr))
+    period = max(2, int(round(sr / max(20.0, freq))))
+    damping = float(np.clip(p.get("damping", 0.996), 0.90, 0.9995))
+    brightness = float(np.clip(p.get("brightness", 0.55), 0.05, 0.95))
+    pick_pos = float(np.clip(p.get("pick_pos", 0.22), 0.05, 0.5))
+
+    # Shaped pick excitation (filtered noise + comb for pick position)
+    exc = rng.normal(0.0, 1.0, size=period).astype(np.float64)
+    # Lowpass exciter based on velocity & brightness
+    b_exc, a_exc = signal.butter(2, np.clip(0.15 + 0.75 * brightness * vel, 0.05, 0.95))
+    exc = signal.lfilter(b_exc, a_exc, exc)
+    # Pick-position comb filter
+    pick_delay = max(1, int(period * pick_pos))
+    exc_comb = exc.copy()
+    if pick_delay < period:
+        exc_comb[pick_delay:] -= 0.7 * exc[:-pick_delay]
+
+    buf = exc_comb.copy()
+    out = np.zeros(n, dtype=np.float64)
+    idx = 0
+    prev = 0.0
+    # One-pole lowpass loop filter in the delay line
+    a_lp = 0.5 + 0.45 * (1.0 - brightness)
+    for i in range(n):
+        sample = buf[idx]
+        out[i] = sample
+        filtered = (1.0 - a_lp) * sample + a_lp * prev
+        prev = filtered
+        buf[idx] = filtered * damping
+        idx = (idx + 1) % period
+
+    # Subtle release fade at end of note
+    hold_n = int(dur_sec * sr)
+    if hold_n < n:
+        rel_env = np.ones(n, dtype=np.float64)
+        rel_len = n - hold_n
+        rel_env[hold_n:] = np.exp(-np.linspace(0.0, 5.0, rel_len))
+        out *= rel_env
+
+    # Normalize and create natural stereo body width (Haas micro-delay + body resonance)
+    peak = np.max(np.abs(out)) + 1e-9
+    out = (out / peak) * (0.3 + 0.7 * vel)
+    haas = max(1, int(0.0007 * sr))
+    left = out.astype(np.float32)
+    right = np.roll(out, haas).astype(np.float32)
+    right[:haas] = 0.0
+    return np.stack([left, right], axis=0) * 0.75
+
+
+def _synth_additive(
+    freq: float,
+    dur_sec: float,
+    vel: float,
+    sr: int,
+    p: Dict[str, Any],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Additive / Harmonic / Formant Choir & Organ Synthesizer."""
+    attack = p.get("attack", 0.25)
+    decay = p.get("decay", 0.4)
+    sustain = p.get("sustain", 0.8)
+    release = p.get("release", 0.9)
+    hold_n = max(1, int(dur_sec * sr))
+    env = _adsr_envelope(hold_n + int(release * sr), sr, attack, decay, sustain, release, hold_n)
+    n = len(env)
+    t = np.arange(n, dtype=np.float64) / sr
+
+    harmonics = p.get("harmonics", [1.0, 0.5, 0.35, 0.2, 0.15, 0.1, 0.06, 0.04])
+    stereo = np.zeros((2, n), dtype=np.float32)
+
+    for k, amp in enumerate(harmonics, start=1):
+        if amp <= 0.0 or freq * k > sr * 0.45:
+            continue
+        det = rng.uniform(-0.8, 0.8)
+        ph_l = rng.random() * 2.0 * np.pi
+        ph_r = ph_l + rng.uniform(0.3, 1.2)
+        shimmer = 1.0 + 0.08 * np.sin(2.0 * np.pi * (0.25 + 0.13 * k) * t + ph_l)
+        stereo[0] += (amp * shimmer * np.sin(2.0 * np.pi * (freq * k + det) * t + ph_l)).astype(np.float32)
+        stereo[1] += (amp * shimmer * np.sin(2.0 * np.pi * (freq * k - det) * t + ph_r)).astype(np.float32)
+
+    norm = sum(harmonics) + 1e-6
+    stereo /= norm
+
+    # Optional vowel formant filter for choir pads
+    formants = p.get("formants_hz", None)
+    if formants:
+        shaped = np.zeros_like(stereo)
+        for f_hz, bw in formants:
+            if f_hz < sr * 0.45:
+                q = f_hz / max(40.0, bw)
+                b, a = signal.iirpeak(f_hz, q, fs=sr)
+                shaped[0] += signal.lfilter(b, a, stereo[0]).astype(np.float32)
+                shaped[1] += signal.lfilter(b, a, stereo[1]).astype(np.float32)
+        stereo = 0.25 * stereo + 0.75 * shaped
+
+    stereo *= (env * (0.25 + 0.75 * vel))[None, :]
+    return stereo
+
+
+# Studio-tuned preset library across genres
+SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
+    # Keys & Pianos
+    "rhodes_ep": {
+        "mode": "fm", "attack": 0.004, "decay": 1.1, "sustain": 0.18, "release": 0.45,
+        "mod1_ratio": 1.0, "mod1_index": 1.5, "mod1_decay": 0.55,
+        "mod2_ratio": 14.0, "mod2_index": 0.45, "mod2_decay": 0.045,
+        "car2_ratio": 2.0, "car2_mix": 0.12, "stereo_detune_hz": 0.5,
+        "tremolo_hz": 4.2, "tremolo_depth": 0.25, "cutoff_hz": 4800.0, "drive": 1.2,
+    },
+    "wurlitzer": {
+        "mode": "fm", "attack": 0.003, "decay": 0.85, "sustain": 0.15, "release": 0.35,
+        "mod1_ratio": 2.0, "mod1_index": 1.9, "mod1_decay": 0.35,
+        "mod2_ratio": 7.0, "mod2_index": 0.55, "mod2_decay": 0.05,
+        "car2_ratio": 1.0, "car2_mix": 0.1, "tremolo_hz": 5.5, "tremolo_depth": 0.3,
+        "cutoff_hz": 3800.0, "drive": 1.45,
+    },
+    "lo_fi_keys": {
+        "mode": "fm", "attack": 0.008, "decay": 0.9, "sustain": 0.2, "release": 0.5,
+        "mod1_ratio": 1.0, "mod1_index": 1.1, "mod1_decay": 0.4,
+        "mod2_ratio": 9.0, "mod2_index": 0.25, "mod2_decay": 0.03,
+        "car2_ratio": 0.5, "car2_mix": 0.18, "stereo_detune_hz": 1.2,
+        "cutoff_hz": 2400.0, "drive": 1.35,
+    },
+    "grand_piano_hybrid": {
+        "mode": "fm", "attack": 0.003, "decay": 1.4, "sustain": 0.12, "release": 0.65,
+        "mod1_ratio": 1.0, "mod1_index": 2.3, "mod1_decay": 0.55,
+        "mod2_ratio": 3.0, "mod2_index": 0.8, "mod2_decay": 0.12,
+        "car2_ratio": 2.0, "car2_mix": 0.22, "stereo_detune_hz": 0.4,
+        "cutoff_hz": 6800.0, "drive": 1.1,
+    },
+    "fm_bell": {
+        "mode": "fm", "attack": 0.002, "decay": 1.8, "sustain": 0.05, "release": 1.2,
+        "mod1_ratio": 3.5, "mod1_index": 3.4, "mod1_decay": 0.9,
+        "mod2_ratio": 7.07, "mod2_index": 1.2, "mod2_decay": 0.2,
+        "car2_ratio": 2.0, "car2_mix": 0.3, "stereo_detune_hz": 1.1,
+    },
+    "marimba": {
+        "mode": "fm", "attack": 0.002, "decay": 0.35, "sustain": 0.02, "release": 0.25,
+        "mod1_ratio": 4.0, "mod1_index": 1.6, "mod1_decay": 0.08,
+        "mod2_ratio": 10.0, "mod2_index": 0.5, "mod2_decay": 0.015,
+        "car2_ratio": 1.0, "car2_mix": 0.0, "cutoff_hz": 5500.0,
+    },
+    "organ_b3": {
+        "mode": "additive", "attack": 0.015, "decay": 0.1, "sustain": 0.95, "release": 0.12,
+        "harmonics": [1.0, 0.85, 0.7, 0.5, 0.0, 0.35, 0.0, 0.25],
+    },
+    # Basses
+    "sub_808_bass": {
+        "mode": "subtractive", "wave": "sine", "wave2": "triangle", "wave2_mix": 0.25,
+        "unison": 1, "sub_mix": 0.0, "attack": 0.006, "decay": 0.4, "sustain": 0.75, "release": 0.25,
+        "cutoff_hz": 260.0, "filter_env_hz": 220.0, "filter_decay": 0.15, "resonance": 0.1, "drive": 1.5,
+    },
+    "moog_bass": {
+        "mode": "subtractive", "wave": "saw", "wave2": "square", "wave2_semitones": -12.0, "wave2_mix": 0.35,
+        "unison": 2, "detune_cents": 6.0, "stereo_spread": 0.15, "sub_mix": 0.35,
+        "attack": 0.006, "decay": 0.22, "sustain": 0.55, "release": 0.18,
+        "cutoff_hz": 320.0, "filter_env_hz": 1800.0, "filter_decay": 0.18, "filter_sustain": 0.15,
+        "resonance": 0.35, "drive": 1.5,
+    },
+    "reese_bass": {
+        "mode": "subtractive", "wave": "saw", "unison": 5, "detune_cents": 22.0, "stereo_spread": 0.65,
+        "sub_mix": 0.45, "attack": 0.03, "decay": 0.4, "sustain": 0.85, "release": 0.3,
+        "cutoff_hz": 550.0, "filter_env_hz": 700.0, "filter_decay": 0.4, "resonance": 0.28, "drive": 1.6,
+    },
+    "acid_303": {
+        "mode": "subtractive", "wave": "saw", "unison": 1, "sub_mix": 0.0,
+        "attack": 0.004, "decay": 0.18, "sustain": 0.25, "release": 0.12,
+        "cutoff_hz": 240.0, "filter_env_hz": 3400.0, "filter_decay": 0.14, "filter_sustain": 0.05,
+        "resonance": 0.72, "drive": 1.9,
+    },
+    "upright_bass": {
+        "mode": "physical", "damping": 0.992, "brightness": 0.28, "pick_pos": 0.32, "release": 0.45,
+    },
+    # Pads & Strings
+    "warm_pad": {
+        "mode": "subtractive", "wave": "saw", "wave2": "triangle", "wave2_semitones": 12.0, "wave2_mix": 0.25,
+        "unison": 5, "detune_cents": 16.0, "stereo_spread": 0.85, "sub_mix": 0.15,
+        "attack": 0.35, "decay": 0.6, "sustain": 0.8, "release": 1.1,
+        "cutoff_hz": 1200.0, "filter_env_hz": 1100.0, "filter_attack": 0.4, "filter_decay": 0.8,
+        "filter_sustain": 0.5, "resonance": 0.18, "drive": 1.15,
+    },
+    "cinematic_strings": {
+        "mode": "subtractive", "wave": "saw", "unison": 7, "detune_cents": 14.0, "stereo_spread": 0.9,
+        "sub_mix": 0.1, "vibrato_hz": 5.2, "vibrato_cents": 12.0,
+        "attack": 0.28, "decay": 0.4, "sustain": 0.88, "release": 0.9,
+        "cutoff_hz": 2200.0, "filter_env_hz": 1600.0, "filter_attack": 0.3, "filter_decay": 0.5,
+        "filter_sustain": 0.65, "resonance": 0.12, "drive": 1.1,
+    },
+    "lush_choir": {
+        "mode": "additive", "attack": 0.4, "decay": 0.5, "sustain": 0.85, "release": 1.2,
+        "harmonics": [1.0, 0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1],
+        "formants_hz": [(700.0, 120.0), (1200.0, 160.0), (2600.0, 220.0)],
+    },
+    "dark_drone": {
+        "mode": "subtractive", "wave": "saw", "wave2": "pulse", "wave2_semitones": -12.0, "wave2_mix": 0.45,
+        "unison": 7, "detune_cents": 24.0, "stereo_spread": 0.95, "sub_mix": 0.4,
+        "attack": 0.8, "decay": 0.8, "sustain": 0.9, "release": 1.8,
+        "cutoff_hz": 420.0, "filter_env_hz": 650.0, "filter_attack": 1.0, "filter_sustain": 0.5,
+        "resonance": 0.32, "drive": 1.4,
+    },
+    # Leads, Plucks & Acoustic
+    "supersaw_lead": {
+        "mode": "subtractive", "wave": "saw", "unison": 7, "detune_cents": 18.0, "stereo_spread": 0.85,
+        "sub_mix": 0.2, "attack": 0.008, "decay": 0.25, "sustain": 0.78, "release": 0.35,
+        "cutoff_hz": 3600.0, "filter_env_hz": 3800.0, "filter_decay": 0.25, "filter_sustain": 0.6,
+        "resonance": 0.2, "drive": 1.25,
+    },
+    "analog_lead": {
+        "mode": "subtractive", "wave": "saw", "wave2": "pulse", "pulse_width": 0.35, "wave2_mix": 0.4,
+        "unison": 3, "detune_cents": 9.0, "stereo_spread": 0.45, "vibrato_hz": 5.6, "vibrato_cents": 10.0,
+        "attack": 0.012, "decay": 0.2, "sustain": 0.75, "release": 0.25,
+        "cutoff_hz": 2200.0, "filter_env_hz": 2800.0, "filter_decay": 0.2, "resonance": 0.32, "drive": 1.35,
+    },
+    "pluck_synth": {
+        "mode": "subtractive", "wave": "saw", "wave2": "triangle", "wave2_mix": 0.3,
+        "unison": 3, "detune_cents": 10.0, "stereo_spread": 0.6,
+        "attack": 0.003, "decay": 0.22, "sustain": 0.08, "release": 0.25,
+        "cutoff_hz": 480.0, "filter_env_hz": 4600.0, "filter_decay": 0.16, "filter_sustain": 0.05,
+        "resonance": 0.25, "drive": 1.15,
+    },
+    "acoustic_guitar": {
+        "mode": "physical", "damping": 0.9965, "brightness": 0.62, "pick_pos": 0.2, "release": 0.9,
+    },
+    "harp": {
+        "mode": "physical", "damping": 0.9978, "brightness": 0.55, "pick_pos": 0.42, "release": 1.4,
+    },
+    "brass_stab": {
+        "mode": "subtractive", "wave": "saw", "unison": 5, "detune_cents": 12.0, "stereo_spread": 0.7,
+        "sub_mix": 0.2, "attack": 0.035, "decay": 0.25, "sustain": 0.7, "release": 0.3,
+        "cutoff_hz": 600.0, "filter_env_hz": 3800.0, "filter_attack": 0.045, "filter_decay": 0.3,
+        "filter_sustain": 0.45, "resonance": 0.25, "drive": 1.35,
+    },
+    "flute_breath": {
+        "mode": "subtractive", "wave": "triangle", "wave2": "sine", "wave2_mix": 0.5,
+        "unison": 2, "detune_cents": 4.0, "noise_mix": 0.07, "vibrato_hz": 5.4, "vibrato_cents": 14.0,
+        "attack": 0.06, "decay": 0.2, "sustain": 0.85, "release": 0.3,
+        "cutoff_hz": 2800.0, "filter_env_hz": 800.0, "resonance": 0.15, "drive": 1.05,
+    },
+}
+
+
+def render_synth_note(
+    midi_note: float,
+    dur_sec: float,
+    velocity: float,
+    sr: int,
+    preset: str = "warm_pad",
+    params: Dict[str, Any] | None = None,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Render a stereo (2, N) float32 studio synth note."""
+    if rng is None:
+        rng = np.random.default_rng()
+    cfg = dict(SYNTH_PRESETS.get(preset, SYNTH_PRESETS["warm_pad"]))
+    if params:
+        cfg.update(params)
+
+    freq = midi_to_freq(midi_note)
+    mode = cfg.get("mode", "subtractive")
+
+    if mode == "fm":
+        return _synth_fm(freq, dur_sec, velocity, sr, cfg, rng)
+    if mode == "physical":
+        return _synth_physical_pluck(freq, dur_sec, velocity, sr, cfg, rng)
+    if mode == "additive":
+        return _synth_additive(freq, dur_sec, velocity, sr, cfg, rng)
+    return _synth_subtractive(freq, dur_sec, velocity, sr, cfg, rng)

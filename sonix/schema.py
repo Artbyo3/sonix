@@ -1,0 +1,177 @@
+"""Pydantic schemas for Sonix agent-first declarative music and SFX specs."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Literal, Optional, Union
+from pydantic import BaseModel, Field
+
+
+class FxUnitSpec(BaseModel):
+    """A single audio effect unit in a track, bus, or master rack."""
+    type: str = Field(
+        ...,
+        description=(
+            "Effect type: highpass, lowpass, peak_eq, low_shelf, high_shelf, "
+            "compressor, limiter, reverb, convolution_reverb, delay, ping_pong_delay, "
+            "chorus, phaser, saturation, distortion, bitcrush, stereo_width, "
+            "pitch_shift, gain, gate, vst3"
+        ),
+    )
+    params: Dict[str, Any] = Field(default_factory=dict)
+    bypass: bool = False
+
+
+class SidechainSpec(BaseModel):
+    """Sidechain ducking triggered by another track (e.g., kick ducking bass/pads)."""
+    source_track: str
+    threshold_db: float = -24.0
+    ratio: float = 6.0
+    attack_ms: float = 4.0
+    release_ms: float = 140.0
+    depth_db: float = -9.0
+
+
+class AutomationPoint(BaseModel):
+    beat: float
+    value: float
+
+
+class AutomationLane(BaseModel):
+    param: Literal["volume_db", "pan", "lowpass_hz", "highpass_hz"]
+    points: List[AutomationPoint] = Field(default_factory=list)
+
+
+class NoteEvent(BaseModel):
+    """A single note, chord, or drum hit on a track timeline."""
+    beat: float = Field(..., ge=0.0, description="Start position in beats (0-indexed)")
+    duration: float = Field(0.5, gt=0.0, description="Duration in beats")
+    pitch: Union[str, int, List[Union[str, int]]] = Field(
+        "C4",
+        description="Note ('C4'), chord ('Cmaj9'), MIDI int (60), drum name ('kick'), or list",
+    )
+    velocity: float = Field(0.8, ge=0.01, le=1.0)
+    octave: int = 4
+    strum_ms: float = Field(0.0, ge=0.0, description="Arpeggiated chord strum spread in ms")
+    spread: bool = Field(False, description="Open drop-2 voicing for chords")
+    inversion: int = 0
+    pitch_bend_semitones: float = 0.0
+
+
+class PatternStepSpec(BaseModel):
+    """Compact drum/step-sequencer pattern (e.g. 'x...x...x...x...' or list of velocities)."""
+    drum: str = Field(..., description="Drum voice name: kick, snare, clap, hihat_closed, hihat_open, tom_low, tom_mid, tom_high, rim, shaker, crash, ride, 808")
+    pattern: str = Field(..., description="Step string: 'x'=0.85, 'X'=1.0, 'o'=0.5, 'g'=0.28 (ghost), '.'=rest")
+    steps_per_beat: float = 4.0
+    start_beat: float = 0.0
+    repeat: int = 1
+    pitch: Optional[Union[str, int]] = None
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
+class InstrumentSpec(BaseModel):
+    """Sound source definition for a track."""
+    engine: Literal["synth", "drums", "sampler", "sfx", "vst3"] = "synth"
+    preset: str = "warm_pad"
+    params: Dict[str, Any] = Field(default_factory=dict)
+    # For sampler engine
+    sample_path: Optional[str] = None
+    sample_map: Dict[str, str] = Field(default_factory=dict)
+    root_note: Union[str, int] = "C4"
+    # For vst3 engine
+    plugin_path: Optional[str] = None
+
+
+class TrackSpec(BaseModel):
+    """A single DAW track with instrument, notes/patterns, FX rack, sends, and automation."""
+    name: str
+    instrument: InstrumentSpec = Field(default_factory=InstrumentSpec)
+    notes: List[NoteEvent] = Field(default_factory=list)
+    patterns: List[PatternStepSpec] = Field(default_factory=list)
+    volume_db: float = 0.0
+    pan: float = Field(0.0, ge=-1.0, le=1.0)
+    mute: bool = False
+    solo: bool = False
+    humanize_ms: float = Field(0.0, ge=0.0, description="Micro-timing humanization std-dev in ms")
+    humanize_velocity: float = Field(0.0, ge=0.0, le=0.5)
+    swing: float = Field(0.0, ge=0.0, le=1.0)
+    fx: List[FxUnitSpec] = Field(default_factory=list)
+    sends: Dict[str, float] = Field(default_factory=dict, description="Bus name -> send level in dB")
+    sidechain: Optional[SidechainSpec] = None
+    automation: List[AutomationLane] = Field(default_factory=list)
+
+
+class SendBusSpec(BaseModel):
+    """Shared send/return effect bus (e.g., room_reverb, hall_reverb, tape_delay)."""
+    name: str
+    fx: List[FxUnitSpec] = Field(default_factory=list)
+    volume_db: float = 0.0
+
+
+class MasterSpec(BaseModel):
+    """Mastering chain configuration."""
+    target_lufs: float = -14.0
+    true_peak_db: float = -1.0
+    glue_compression: bool = True
+    warmth: float = Field(0.15, ge=0.0, le=1.0, description="Subtle analog harmonic saturation")
+    stereo_width: float = Field(1.05, ge=0.0, le=2.0)
+    fx: List[FxUnitSpec] = Field(default_factory=list)
+
+
+class MusicProjectSpec(BaseModel):
+    """Complete agent-first multi-track DAW project specification."""
+    name: str = "untitled_track"
+    bpm: float = Field(120.0, gt=20.0, lt=300.0)
+    sample_rate: int = 48000
+    duration_beats: Optional[float] = None
+    tail_seconds: float = 3.0
+    seed: int = 42
+    tracks: List[TrackSpec] = Field(default_factory=list)
+    buses: List[SendBusSpec] = Field(default_factory=list)
+    master: MasterSpec = Field(default_factory=MasterSpec)
+
+
+class SfxLayerSpec(BaseModel):
+    """One sound design layer in a multi-layer SFX asset."""
+    name: str = "layer"
+    kind: Literal[
+        "sub_drop", "noise_burst", "tonal_sweep", "metallic_ring",
+        "granular_texture", "crackles", "modal_hit", "whoosh",
+        "fm_zap", "sample", "drone"
+    ] = "noise_burst"
+    offset_sec: float = Field(0.0, ge=0.0)
+    duration_sec: float = Field(1.0, gt=0.01)
+    gain_db: float = 0.0
+    pan: float = Field(0.0, ge=-1.0, le=1.0)
+    params: Dict[str, Any] = Field(default_factory=dict)
+    fx: List[FxUnitSpec] = Field(default_factory=list)
+
+
+class SfxAssetSpec(BaseModel):
+    """A single sound effect asset (archetype-based, custom multi-layer, or both)."""
+    name: str
+    archetype: Optional[str] = Field(
+        None,
+        description=(
+            "Built-in SFX archetype: cinematic_impact, explosion, whoosh, laser, "
+            "plasma_blast, ui_click, ui_confirm, ui_error, sword_clash, magic_cast, "
+            "footstep_gravel, footstep_wood, thunder, rain_loop, wind_loop, fire_loop, "
+            "sci_fi_door, riser, downlifter, glitch_burst, engine_hum, bass_boom"
+        ),
+    )
+    duration_sec: Optional[float] = None
+    params: Dict[str, Any] = Field(default_factory=dict)
+    layers: List[SfxLayerSpec] = Field(default_factory=list)
+    fx: List[FxUnitSpec] = Field(default_factory=list)
+    target_lufs: float = -16.0
+    true_peak_db: float = -1.0
+    variations: int = Field(1, ge=1, le=20)
+    variation_amount: float = Field(0.2, ge=0.0, le=1.0)
+    seed: int = 42
+    sample_rate: int = 48000
+
+
+class SfxPackSpec(BaseModel):
+    """Batch SFX pack specification for rendering multiple assets and variations."""
+    name: str = "sfx_pack"
+    sample_rate: int = 48000
+    assets: List[SfxAssetSpec] = Field(default_factory=list)

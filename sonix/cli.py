@@ -1,0 +1,202 @@
+"""Agent-first CLI for Sonix universal studio audio engine."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any, Dict
+import yaml
+
+from .schema import MusicProjectSpec, SfxAssetSpec, SfxPackSpec
+from .engines.synth import SYNTH_PRESETS
+from .engines.drums import DRUM_VOICES
+from .engines.sfx import SFX_ARCHETYPES, render_sfx_asset
+from .daw.renderer import render_project, export_audio
+from .daw.midi_io import import_midi_to_spec, export_spec_to_midi
+from .analysis.diagnostics import analyze_audio, analyze_file
+
+
+def _load_spec_file(path: str | Path) -> Dict[str, Any]:
+    p = Path(path)
+    text = p.read_text(encoding="utf-8")
+    if p.suffix.lower() == ".json":
+        return json.loads(text)
+    return yaml.safe_load(text)
+
+
+def cmd_render(args: argparse.Namespace) -> None:
+    data = _load_spec_file(args.spec)
+    project = MusicProjectSpec.model_validate(data)
+    master, stems = render_project(project)
+
+    out_path = export_audio(master, project.sample_rate, args.output)
+    result: Dict[str, Any] = {
+        "ok": True,
+        "project": project.name,
+        "output": str(out_path.resolve()),
+        "bpm": project.bpm,
+        "sample_rate": project.sample_rate,
+        "tracks_rendered": list(stems.keys()),
+    }
+
+    if args.stems:
+        stems_dir = Path(args.stems)
+        stems_dir.mkdir(parents=True, exist_ok=True)
+        stem_files = {}
+        for name, buf in stems.items():
+            sp = export_audio(buf, project.sample_rate, stems_dir / f"{name}.wav")
+            stem_files[name] = str(sp.resolve())
+        result["stems"] = stem_files
+
+    if args.midi:
+        mp = export_spec_to_midi(project, args.midi)
+        result["midi"] = str(mp.resolve())
+
+    if args.analyze:
+        result["analysis"] = analyze_audio(master, project.sample_rate)
+
+    print(json.dumps(result, indent=2))
+
+
+def cmd_sfx(args: argparse.Namespace) -> None:
+    src = Path(args.source)
+    outputs = []
+
+    if src.exists() and src.is_file():
+        data = _load_spec_file(src)
+        if "assets" in data:
+            pack = SfxPackSpec.model_validate(data)
+            assets = pack.assets
+            default_sr = pack.sample_rate
+        else:
+            asset = SfxAssetSpec.model_validate(data)
+            assets = [asset]
+            default_sr = asset.sample_rate
+    else:
+        # Quick archetype CLI mode: `sonix sfx cinematic_impact -o out.wav`
+        asset = SfxAssetSpec(
+            name=args.source,
+            archetype=args.source,
+            duration_sec=args.duration,
+            variations=args.variations,
+            seed=args.seed,
+        )
+        assets = [asset]
+        default_sr = asset.sample_rate
+
+    out_target = Path(args.output)
+    multi = len(assets) > 1 or any(a.variations > 1 for a in assets) or out_target.suffix == ""
+    if multi:
+        out_target.mkdir(parents=True, exist_ok=True)
+
+    for asset in assets:
+        if not asset.sample_rate:
+            asset.sample_rate = default_sr
+        for v in range(asset.variations):
+            audio = render_sfx_asset(asset, variation_index=v)
+            if multi:
+                fname = f"{asset.name}_v{v+1}.wav" if asset.variations > 1 else f"{asset.name}.wav"
+                dest = out_target / fname
+            else:
+                dest = out_target
+            saved = export_audio(audio, asset.sample_rate, dest)
+            entry: Dict[str, Any] = {"name": asset.name, "variation": v + 1, "file": str(saved.resolve())}
+            if args.analyze:
+                entry["analysis"] = analyze_audio(audio, asset.sample_rate)
+            outputs.append(entry)
+
+    print(json.dumps({"ok": True, "rendered": outputs}, indent=2))
+
+
+def cmd_analyze(args: argparse.Namespace) -> None:
+    report = analyze_file(args.file)
+    print(json.dumps(report, indent=2))
+
+
+def cmd_presets(_args: argparse.Namespace) -> None:
+    catalog = {
+        "synth_presets": sorted(SYNTH_PRESETS.keys()),
+        "drum_voices": DRUM_VOICES,
+        "drum_kits": ["modern", "808", "909", "lofi", "acoustic", "cinematic"],
+        "sfx_archetypes": SFX_ARCHETYPES,
+        "sfx_layer_kinds": [
+            "sub_drop", "noise_burst", "tonal_sweep", "metallic_ring",
+            "granular_texture", "crackles", "modal_hit", "whoosh",
+            "fm_zap", "sample", "drone",
+        ],
+        "fx_units": [
+            "highpass", "lowpass", "peak_eq", "low_shelf", "high_shelf",
+            "compressor", "limiter", "reverb", "convolution_reverb",
+            "delay", "ping_pong_delay", "chorus", "phaser",
+            "saturation", "distortion", "bitcrush", "stereo_width",
+            "pitch_shift", "gain", "gate", "vst3",
+        ],
+    }
+    print(json.dumps(catalog, indent=2))
+
+
+def cmd_midi_import(args: argparse.Namespace) -> None:
+    spec = import_midi_to_spec(args.midi)
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(yaml.safe_dump(spec.model_dump(exclude_none=True), sort_keys=False), encoding="utf-8")
+    print(json.dumps({"ok": True, "output": str(out.resolve()), "tracks": len(spec.tracks), "bpm": spec.bpm}, indent=2))
+
+
+def cmd_validate(args: argparse.Namespace) -> None:
+    data = _load_spec_file(args.spec)
+    if "tracks" in data:
+        proj = MusicProjectSpec.model_validate(data)
+        print(json.dumps({"ok": True, "type": "music_project", "name": proj.name, "tracks": len(proj.tracks)}, indent=2))
+    elif "assets" in data:
+        pack = SfxPackSpec.model_validate(data)
+        print(json.dumps({"ok": True, "type": "sfx_pack", "name": pack.name, "assets": len(pack.assets)}, indent=2))
+    else:
+        asset = SfxAssetSpec.model_validate(data)
+        print(json.dumps({"ok": True, "type": "sfx_asset", "name": asset.name}, indent=2))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="sonix", description="Sonix: Agent-first universal studio audio engine")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_ren = sub.add_parser("render", help="Render a multi-track music project YAML/JSON to audio")
+    p_ren.add_argument("spec", help="Path to MusicProjectSpec YAML/JSON")
+    p_ren.add_argument("-o", "--output", required=True, help="Output file (.wav, .flac, .mp3, .ogg)")
+    p_ren.add_argument("--stems", help="Optional directory to export individual track & bus stems")
+    p_ren.add_argument("--midi", help="Optional path to export project MIDI (.mid)")
+    p_ren.add_argument("--analyze", action="store_true", help="Include JSON audio diagnostics in output")
+    p_ren.set_defaults(func=cmd_render)
+
+    p_sfx = sub.add_parser("sfx", help="Render SFX from a spec YAML/JSON or quick archetype name")
+    p_sfx.add_argument("source", help="Path to SfxPackSpec/SfxAssetSpec YAML/JSON, or archetype name")
+    p_sfx.add_argument("-o", "--output", required=True, help="Output .wav file or directory (for packs/variations)")
+    p_sfx.add_argument("--duration", type=float, default=None, help="Optional duration override in seconds")
+    p_sfx.add_argument("--variations", type=int, default=1, help="Number of organic variations to render")
+    p_sfx.add_argument("--seed", type=int, default=42)
+    p_sfx.add_argument("--analyze", action="store_true")
+    p_sfx.set_defaults(func=cmd_sfx)
+
+    p_ana = sub.add_parser("analyze", help="Analyze any audio file (LUFS, peak, 7-band spectrum, stereo, warnings)")
+    p_ana.add_argument("file", help="Path to audio file")
+    p_ana.set_defaults(func=cmd_analyze)
+
+    p_pre = sub.add_parser("presets", help="List all available synth presets, drums, SFX archetypes, and FX")
+    p_pre.set_defaults(func=cmd_presets)
+
+    p_mid = sub.add_parser("midi-import", help="Convert a .mid file into a Sonix project YAML")
+    p_mid.add_argument("midi", help="Input .mid file")
+    p_mid.add_argument("-o", "--output", required=True, help="Output .yaml spec file")
+    p_mid.set_defaults(func=cmd_midi_import)
+
+    p_val = sub.add_parser("validate", help="Validate a Sonix YAML/JSON spec without rendering")
+    p_val.add_argument("spec", help="Path to spec file")
+    p_val.set_defaults(func=cmd_validate)
+
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

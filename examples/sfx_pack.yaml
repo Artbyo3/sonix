@@ -1,0 +1,38 @@
+name: demo_sfx_pack
+sample_rate: 48000
+assets:
+  - name: cinematic_trailer_hit
+    archetype: cinematic_impact
+    duration_sec: 2.6
+    variations: 2
+    fx:
+      - type: convolution_reverb
+        params: { style: hall, decay_sec: 2.4, damping: 0.45, mix: 0.28 }
+      - type: saturation
+        params: { drive: 0.35, mix: 0.8 }
+    target_lufs: -14.0
+
+  - name: plasma_cannon
+    archetype: plasma_blast
+    duration_sec: 1.15
+    variations: 2
+    fx:
+      - type: delay
+        params: { delay_sec: 0.11, feedback: 0.28, mix: 0.2 }
+    target_lufs: -15.0
+
+  - name: ui_positive_chime
+    archetype: ui_confirm
+    duration_sec: 0.48
+    fx:
+      - type: reverb
+        params: { room_size: 0.45, wet: 0.22, dry: 0.9 }
+    target_lufs: -18.0
+
+  - name: steel_sword_clash
+    archetype: sword_clash
+    duration_sec: 1.35
+    fx:
+      - type: convolution_reverb
+        params: { style: room, decay_sec: 1.0, mix: 0.22 }
+    target_lufs: -16.0
