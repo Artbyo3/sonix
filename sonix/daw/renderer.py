@@ -17,7 +17,7 @@ from ..engines.synth import render_synth_note, _dynamic_lowpass
 from ..engines.drums import render_drum_hit
 from ..engines.sampler import load_audio_stereo, render_sampler_note, _pitch_shift_resample
 from ..engines.sfx import render_sfx_asset
-from ..engines.soundfont import render_soundfont_track
+from ..engines.soundfont import preflight_soundfont, render_soundfont_track
 from ..fx.rack import apply_fx_chain, apply_sidechain
 from ..fx.mastering import master_audio
 
@@ -390,6 +390,9 @@ def render_project(
         for t in project.tracks
         if (t.solo if any_solo else not t.mute)
     ]
+
+    # Preflight check FluidSynth & SoundFont before spending CPU rendering any track
+    preflight_soundfont(active_tracks)
 
     cache_path = Path(cache_dir) if cache_dir else None
     if cache_path:

@@ -1,0 +1,247 @@
+name: velvet_subway
+bpm: 94.0
+tempo_map:
+- {beat: 0, value: 94}
+- {beat: 58, value: 94}
+- {beat: 64, value: 76}
+sample_rate: 48000
+duration_beats: 64
+tail_seconds: 3.0
+seed: 909
+
+phrases:
+  rhodes_a:
+  - {beat: 0.0, duration: 3.5, pitch: Gm9, octave: 3, velocity: 0.72, strum_ms: 28, spread: true}
+  - {beat: 3.75, duration: 0.5, pitch: Gm9, octave: 3, velocity: 0.48, strum_ms: 14}
+  - {beat: 4.5, duration: 3.2, pitch: C13, octave: 3, velocity: 0.70, strum_ms: 26, spread: true}
+  - {beat: 8.0, duration: 3.5, pitch: Ebmaj9, octave: 3, velocity: 0.74, strum_ms: 30, spread: true}
+  - {beat: 12.0, duration: 1.75, pitch: D7#9, octave: 3, velocity: 0.68, strum_ms: 22, spread: true}
+  - {beat: 14.5, duration: 1.25, pitch: D7b9, octave: 3, velocity: 0.62, strum_ms: 18}
+  rhodes_b:
+  - {beat: 0.0, duration: 3.5, pitch: Cm9, octave: 3, velocity: 0.74, strum_ms: 28, spread: true}
+  - {beat: 4.0, duration: 3.5, pitch: F13, octave: 3, velocity: 0.72, strum_ms: 26, spread: true}
+  - {beat: 8.0, duration: 3.5, pitch: Bbmaj9, octave: 3, velocity: 0.76, strum_ms: 32, spread: true}
+  - {beat: 12.0, duration: 1.75, pitch: Am7b5, octave: 3, velocity: 0.68, strum_ms: 22}
+  - {beat: 14.0, duration: 1.75, pitch: D7#9, octave: 3, velocity: 0.72, strum_ms: 24}
+
+  bass_a:
+  - {beat: 0.0, duration: 1.4, pitch: G2, velocity: 0.86}
+  - {beat: 1.75, duration: 0.6, pitch: Bb2, velocity: 0.70}
+  - {beat: 2.5, duration: 1.2, pitch: D2, velocity: 0.80}
+  - {beat: 3.75, duration: 0.4, pitch: F2, velocity: 0.68}
+  - {beat: 4.5, duration: 1.4, pitch: C2, velocity: 0.84}
+  - {beat: 6.25, duration: 0.7, pitch: E2, velocity: 0.72}
+  - {beat: 7.0, duration: 0.9, pitch: G2, velocity: 0.76}
+  - {beat: 8.0, duration: 1.6, pitch: Eb2, velocity: 0.86}
+  - {beat: 10.0, duration: 0.8, pitch: G2, velocity: 0.72}
+  - {beat: 11.0, duration: 0.9, pitch: Bb2, velocity: 0.76}
+  - {beat: 12.0, duration: 1.4, pitch: D2, velocity: 0.84}
+  - {beat: 13.75, duration: 0.6, pitch: F#2, velocity: 0.74}
+  - {beat: 14.5, duration: 1.3, pitch: A2, velocity: 0.78}
+
+  bass_b:
+  - {beat: 0.0, duration: 1.5, pitch: C2, velocity: 0.86}
+  - {beat: 1.75, duration: 0.7, pitch: Eb2, velocity: 0.72}
+  - {beat: 2.5, duration: 1.3, pitch: G2, velocity: 0.80}
+  - {beat: 4.0, duration: 1.5, pitch: F2, velocity: 0.84}
+  - {beat: 5.75, duration: 0.7, pitch: A2, velocity: 0.72}
+  - {beat: 6.5, duration: 1.3, pitch: C3, velocity: 0.78}
+  - {beat: 8.0, duration: 1.6, pitch: Bb1, velocity: 0.88}
+  - {beat: 10.0, duration: 0.8, pitch: D2, velocity: 0.74}
+  - {beat: 11.0, duration: 0.9, pitch: F2, velocity: 0.76}
+  - {beat: 12.0, duration: 1.8, pitch: A1, velocity: 0.82}
+  - {beat: 14.0, duration: 1.8, pitch: D2, velocity: 0.86}
+
+buses:
+- name: club_room
+  volume_db: -8.0
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 240}
+  - type: convolution_reverb
+    params: {style: room, decay_sec: 1.15, damping: 0.62, mix: 1.0}
+- name: warm_plate
+  volume_db: -9.5
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 320}
+  - type: convolution_reverb
+    params: {style: plate, decay_sec: 2.2, damping: 0.58, mix: 1.0}
+
+tracks:
+- name: pocket_drums
+  instrument: {engine: soundfont, preset: drum_jazz}
+  volume_db: -2.0
+  humanize_ms: 8.5
+  humanize_velocity: 0.09
+  swing: 0.34
+  patterns:
+  # Bars 1-15: laid-back Dilla neo-soul pocket
+  - {drum: kick, pattern: "X......o..X...g.", steps_per_beat: 4.0, start_beat: 0.0, repeat: 15}
+  - {drum: rim, pattern: "....X.......X...", steps_per_beat: 4.0, start_beat: 0.0, repeat: 4}
+  - {drum: snare, pattern: "....X..g....X..g", steps_per_beat: 4.0, start_beat: 16.0, repeat: 11}
+  - {drum: hihat_closed, pattern: "x.g.x.g.x.g.x.o.", steps_per_beat: 4.0, start_beat: 0.0, repeat: 15}
+  - {drum: shaker, pattern: "..g...g...g...g.", steps_per_beat: 4.0, start_beat: 16.0, repeat: 11}
+  - {drum: ride, pattern: "g...g...g...g...", steps_per_beat: 4.0, start_beat: 32.0, repeat: 7}
+  # Final bar (bar 16, beats 60-64): soft brush hit & ride ring-out
+  - {drum: kick, pattern: "X...............", steps_per_beat: 4.0, start_beat: 60.0, repeat: 1}
+  - {drum: ride, pattern: "o...............", steps_per_beat: 4.0, start_beat: 60.0, repeat: 1}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 42}
+  - type: saturation
+    params: {drive: 0.24, mix: 0.55}
+  - type: compressor
+    params: {threshold_db: -15, ratio: 2.6, attack_ms: 12, release_ms: 90}
+  sends: {club_room: -12.0}
+
+- name: electric_bass
+  instrument: {engine: soundfont, preset: finger_bass}
+  volume_db: -3.5
+  humanize_ms: 6.5
+  humanize_velocity: 0.07
+  swing: 0.30
+  phrase_refs:
+  - {phrase: bass_a, beat: 0.0, repeat: 2, length_beats: 16.0}
+  - {phrase: bass_b, beat: 32.0, repeat: 1, length_beats: 16.0}
+  - {phrase: bass_a, beat: 48.0, repeat: 1, length_beats: 12.0}
+  notes:
+  - {beat: 60.0, duration: 4.0, pitch: G2, velocity: 0.78}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 36}
+  - type: lowpass
+    params: {cutoff_hz: 1600}
+  - type: saturation
+    params: {drive: 0.22, mix: 0.50}
+  - type: compressor
+    params: {threshold_db: -16, ratio: 3.0, attack_ms: 10, release_ms: 100}
+
+- name: rhodes
+  instrument: {engine: soundfont, preset: rhodes_ep}
+  volume_db: -5.5
+  pan: -0.22
+  humanize_ms: 7.0
+  humanize_velocity: 0.06
+  phrase_refs:
+  - {phrase: rhodes_a, beat: 0.0, repeat: 2, length_beats: 16.0}
+  - {phrase: rhodes_b, beat: 32.0, repeat: 1, length_beats: 16.0}
+  - {phrase: rhodes_a, beat: 48.0, repeat: 1, length_beats: 12.0}
+  notes:
+  - {beat: 60.0, duration: 4.0, pitch: Gm9, octave: 3, velocity: 0.68, strum_ms: 48, spread: true}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 150}
+  - type: chorus
+    params: {rate_hz: 0.75, depth: 0.25, mix: 0.32}
+  - type: stereo_width
+    params: {width: 1.25}
+  sends: {club_room: -10.0, warm_plate: -14.0}
+
+- name: nylon_guitar
+  instrument: {engine: soundfont, preset: nylon_guitar}
+  volume_db: -8.5
+  pan: 0.32
+  humanize_ms: 8.0
+  humanize_velocity: 0.08
+  notes:
+  # Syncopated neo-soul counter-plucks
+  - {beat: 2.5, duration: 1.2, pitch: Gm7, octave: 4, velocity: 0.58, strum_ms: 22}
+  - {beat: 6.5, duration: 1.2, pitch: C9, octave: 4, velocity: 0.56, strum_ms: 22}
+  - {beat: 10.5, duration: 1.2, pitch: Ebmaj7, octave: 4, velocity: 0.60, strum_ms: 24}
+  - {beat: 18.5, duration: 1.2, pitch: Gm7, octave: 4, velocity: 0.60, strum_ms: 22}
+  - {beat: 22.5, duration: 1.2, pitch: C9, octave: 4, velocity: 0.58, strum_ms: 22}
+  - {beat: 26.5, duration: 1.2, pitch: Ebmaj7, octave: 4, velocity: 0.62, strum_ms: 24}
+  - {beat: 34.5, duration: 1.2, pitch: Cm9, octave: 4, velocity: 0.62, strum_ms: 22}
+  - {beat: 38.5, duration: 1.2, pitch: F13, octave: 4, velocity: 0.60, strum_ms: 22}
+  - {beat: 42.5, duration: 1.2, pitch: Bbmaj7, octave: 4, velocity: 0.64, strum_ms: 24}
+  - {beat: 50.5, duration: 1.2, pitch: Gm9, octave: 4, velocity: 0.60, strum_ms: 22}
+  - {beat: 54.5, duration: 1.2, pitch: C13, octave: 4, velocity: 0.58, strum_ms: 22}
+  - {beat: 60.25, duration: 3.7, pitch: Gm9, octave: 4, velocity: 0.56, strum_ms: 52, spread: true}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 180}
+  sends: {club_room: -10.0}
+
+- name: vibraphone
+  instrument: {engine: soundfont, preset: vibraphone}
+  volume_db: -9.0
+  pan: -0.34
+  humanize_ms: 6.0
+  notes:
+  # Shimmering midnight vibraphone color in B-section & outro
+  - {beat: 32.0, duration: 3.5, pitch: Cm9, octave: 5, velocity: 0.54, strum_ms: 30}
+  - {beat: 36.0, duration: 3.5, pitch: F13, octave: 4, velocity: 0.52, strum_ms: 30}
+  - {beat: 40.0, duration: 3.5, pitch: Bbmaj9, octave: 4, velocity: 0.56, strum_ms: 34}
+  - {beat: 44.5, duration: 2.5, pitch: D7#9, octave: 4, velocity: 0.52, strum_ms: 26}
+  - {beat: 60.5, duration: 3.5, pitch: Gm9, octave: 5, velocity: 0.50, strum_ms: 55}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 260}
+  sends: {warm_plate: -7.0}
+
+- name: alto_sax
+  instrument: {engine: soundfont, preset: alto_sax}
+  volume_db: -5.5
+  pan: 0.10
+  humanize_ms: 9.0
+  humanize_velocity: 0.08
+  notes:
+  # Soulful, conversational jazz-soul sax melody with real breath & space!
+  # Phrase 1 (bars 5-8, beats 16-32)
+  - {beat: 16.5, duration: 0.75, pitch: D4, velocity: 0.68}
+  - {beat: 17.25, duration: 0.75, pitch: F4, velocity: 0.74}
+  - {beat: 18.0, duration: 1.75, pitch: A4, velocity: 0.82}
+  - {beat: 20.0, duration: 0.75, pitch: G4, velocity: 0.72}
+  - {beat: 20.75, duration: 1.25, pitch: E4, velocity: 0.70}
+  - {beat: 24.5, duration: 0.75, pitch: D4, velocity: 0.72}
+  - {beat: 25.25, duration: 0.75, pitch: F4, velocity: 0.78}
+  - {beat: 26.0, duration: 1.5, pitch: G4, velocity: 0.84}
+  - {beat: 27.5, duration: 0.5, pitch: F4, velocity: 0.70}
+  - {beat: 28.0, duration: 2.2, pitch: F#4, velocity: 0.76}
+  # Phrase 2 (B-section, bars 9-12, beats 32-48): soaring emotional lift
+  - {beat: 32.5, duration: 0.75, pitch: G4, velocity: 0.76}
+  - {beat: 33.25, duration: 0.75, pitch: Bb4, velocity: 0.84}
+  - {beat: 34.0, duration: 1.75, pitch: D5, velocity: 0.90}
+  - {beat: 36.25, duration: 0.75, pitch: C5, velocity: 0.82}
+  - {beat: 37.0, duration: 0.75, pitch: A4, velocity: 0.78}
+  - {beat: 37.75, duration: 1.5, pitch: G4, velocity: 0.74}
+  - {beat: 40.5, duration: 0.75, pitch: F4, velocity: 0.76}
+  - {beat: 41.25, duration: 0.75, pitch: A4, velocity: 0.84}
+  - {beat: 42.0, duration: 2.0, pitch: C5, velocity: 0.88}
+  - {beat: 44.5, duration: 0.75, pitch: Bb4, velocity: 0.80}
+  - {beat: 45.25, duration: 0.75, pitch: A4, velocity: 0.76}
+  - {beat: 46.0, duration: 1.6, pitch: F#4, velocity: 0.78}
+  # Phrase 3 (Outro return, bars 13-16, beats 48-64): intimate landing on G4
+  - {beat: 48.5, duration: 0.75, pitch: A4, velocity: 0.76}
+  - {beat: 49.25, duration: 0.75, pitch: Bb4, velocity: 0.82}
+  - {beat: 50.0, duration: 2.0, pitch: A4, velocity: 0.80}
+  - {beat: 52.5, duration: 1.0, pitch: G4, velocity: 0.72}
+  - {beat: 53.5, duration: 1.5, pitch: E4, velocity: 0.68}
+  - {beat: 56.5, duration: 0.75, pitch: F4, velocity: 0.74}
+  - {beat: 57.25, duration: 0.75, pitch: G4, velocity: 0.78}
+  - {beat: 58.0, duration: 1.5, pitch: A4, velocity: 0.76}
+  - {beat: 60.0, duration: 3.8, pitch: G4, velocity: 0.72}
+  automation:
+  - param: expression
+    points:
+    - {beat: 16, value: 0.65}
+    - {beat: 34, value: 0.96}
+    - {beat: 48, value: 0.80}
+    - {beat: 60, value: 0.70}
+    - {beat: 64, value: 0.35}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 190}
+  - type: lowpass
+    params: {cutoff_hz: 6800}
+  - type: saturation
+    params: {drive: 0.16, mix: 0.35}
+  sends: {warm_plate: -6.5, club_room: -12.0}
+
+master:
+  target_lufs: -12.0
+  true_peak_db: -0.9
+  glue_compression: true
+  warmth: 0.32
+  stereo_width: 1.08

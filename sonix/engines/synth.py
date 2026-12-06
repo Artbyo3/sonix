@@ -540,6 +540,13 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
         "mod2_ratio": 7.07, "mod2_index": 1.2, "mod2_decay": 0.2,
         "car2_ratio": 2.0, "car2_mix": 0.3, "stereo_detune_hz": 1.1,
     },
+    "808_cowbell": {
+        "mode": "fm", "attack": 0.001, "decay": 0.24, "sustain": 0.0, "release": 0.08,
+        "mod1_ratio": 1.4815, "mod1_index": 2.35, "mod1_decay": 0.14,
+        "mod2_ratio": 3.0, "mod2_index": 1.5, "mod2_decay": 0.06,
+        "car2_ratio": 1.4815, "car2_mix": 0.76, "stereo_detune_hz": 0.6,
+        "cutoff_hz": 3600.0, "drive": 1.4,
+    },
     "marimba": {
         "mode": "fm", "attack": 0.002, "decay": 0.35, "sustain": 0.02, "release": 0.25,
         "mod1_ratio": 4.0, "mod1_index": 1.6, "mod1_decay": 0.08,

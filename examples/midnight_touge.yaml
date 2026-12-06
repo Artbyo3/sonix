@@ -1,0 +1,324 @@
+name: midnight_touge
+bpm: 134.0
+sample_rate: 48000
+duration_beats: 96
+tail_seconds: 2.5
+seed: 666
+
+phrases:
+  # Classic aggressive Drift Phonk cowbell hook (F# minor / Phrygian, 16 beats = 4 bars)
+  cowbell_main:
+  # Bar 1: F#m
+  - {beat: 0.0, duration: 0.45, pitch: F#5, velocity: 0.96}
+  - {beat: 0.75, duration: 0.45, pitch: F#5, velocity: 0.88}
+  - {beat: 1.5, duration: 0.45, pitch: A5, velocity: 0.94}
+  - {beat: 2.0, duration: 0.45, pitch: G#5, velocity: 0.86}
+  - {beat: 2.5, duration: 0.45, pitch: F#5, velocity: 0.92}
+  - {beat: 3.25, duration: 0.45, pitch: E5, velocity: 0.84}
+  - {beat: 3.75, duration: 0.25, pitch: F#5, velocity: 0.78}
+  # Bar 2: D -> C# tension
+  - {beat: 4.0, duration: 0.45, pitch: D5, velocity: 0.94}
+  - {beat: 4.75, duration: 0.45, pitch: D5, velocity: 0.86}
+  - {beat: 5.5, duration: 0.45, pitch: F#5, velocity: 0.92}
+  - {beat: 6.0, duration: 0.45, pitch: E5, velocity: 0.88}
+  - {beat: 6.5, duration: 0.45, pitch: C#5, velocity: 0.95}
+  - {beat: 7.25, duration: 0.45, pitch: D5, velocity: 0.82}
+  - {beat: 7.75, duration: 0.25, pitch: C#5, velocity: 0.76}
+  # Bar 3: F#m climb
+  - {beat: 8.0, duration: 0.45, pitch: F#5, velocity: 0.98}
+  - {beat: 8.75, duration: 0.45, pitch: A5, velocity: 0.92}
+  - {beat: 9.5, duration: 0.45, pitch: B5, velocity: 0.96}
+  - {beat: 10.0, duration: 0.45, pitch: A5, velocity: 0.88}
+  - {beat: 10.5, duration: 0.45, pitch: G#5, velocity: 0.92}
+  - {beat: 11.25, duration: 0.45, pitch: F#5, velocity: 0.86}
+  # Bar 4: Phrygian menacing turnaround (G5 -> F#5 -> C#5)
+  - {beat: 12.0, duration: 0.45, pitch: G5, velocity: 0.98}
+  - {beat: 12.75, duration: 0.45, pitch: F#5, velocity: 0.92}
+  - {beat: 13.5, duration: 0.45, pitch: E5, velocity: 0.90}
+  - {beat: 14.0, duration: 0.45, pitch: D5, velocity: 0.88}
+  - {beat: 14.5, duration: 0.45, pitch: C#5, velocity: 0.96}
+  - {beat: 15.25, duration: 0.45, pitch: G5, velocity: 0.90}
+  - {beat: 15.75, duration: 0.25, pitch: F#5, velocity: 0.84}
+
+  # Drop 2 high-octane cowbell variation with rapid double-hits
+  cowbell_hyper:
+  - {beat: 0.0, duration: 0.4, pitch: F#5, velocity: 1.0}
+  - {beat: 0.5, duration: 0.25, pitch: F#5, velocity: 0.82}
+  - {beat: 0.75, duration: 0.4, pitch: A5, velocity: 0.96}
+  - {beat: 1.5, duration: 0.4, pitch: C#6, velocity: 1.0}
+  - {beat: 2.0, duration: 0.4, pitch: B5, velocity: 0.92}
+  - {beat: 2.5, duration: 0.4, pitch: A5, velocity: 0.94}
+  - {beat: 3.25, duration: 0.35, pitch: G#5, velocity: 0.88}
+  - {beat: 3.75, duration: 0.25, pitch: A5, velocity: 0.84}
+  - {beat: 4.0, duration: 0.4, pitch: F#5, velocity: 0.98}
+  - {beat: 4.75, duration: 0.4, pitch: D5, velocity: 0.92}
+  - {beat: 5.5, duration: 0.4, pitch: F#5, velocity: 0.94}
+  - {beat: 6.0, duration: 0.4, pitch: E5, velocity: 0.90}
+  - {beat: 6.5, duration: 0.4, pitch: C#5, velocity: 0.98}
+  - {beat: 7.0, duration: 0.25, pitch: C#5, velocity: 0.82}
+  - {beat: 7.5, duration: 0.4, pitch: D5, velocity: 0.88}
+  - {beat: 8.0, duration: 0.4, pitch: F#5, velocity: 1.0}
+  - {beat: 8.75, duration: 0.4, pitch: A5, velocity: 0.94}
+  - {beat: 9.5, duration: 0.4, pitch: C#6, velocity: 1.0}
+  - {beat: 10.0, duration: 0.4, pitch: D6, velocity: 0.96}
+  - {beat: 10.5, duration: 0.4, pitch: C#6, velocity: 0.94}
+  - {beat: 11.25, duration: 0.4, pitch: A5, velocity: 0.90}
+  - {beat: 12.0, duration: 0.4, pitch: G5, velocity: 1.0}
+  - {beat: 12.5, duration: 0.25, pitch: G5, velocity: 0.84}
+  - {beat: 12.75, duration: 0.4, pitch: F#5, velocity: 0.94}
+  - {beat: 13.5, duration: 0.4, pitch: E5, velocity: 0.92}
+  - {beat: 14.0, duration: 0.4, pitch: C#5, velocity: 0.96}
+  - {beat: 14.75, duration: 0.4, pitch: G5, velocity: 0.94}
+  - {beat: 15.5, duration: 0.4, pitch: F#5, velocity: 0.90}
+
+  # Filthy distorted 808 bassline with octave slides (16 beats = 4 bars)
+  bass_808_main:
+  - {beat: 0.0, duration: 1.4, pitch: F#1, velocity: 1.0}
+  - {beat: 1.5, duration: 1.2, pitch: F#1, velocity: 0.92}
+  - {beat: 2.75, duration: 0.9, pitch: F#2, velocity: 0.95, glide_ms: 55}
+  - {beat: 3.75, duration: 0.25, pitch: F#1, velocity: 0.85}
+  - {beat: 4.0, duration: 1.4, pitch: D1, velocity: 0.98}
+  - {beat: 5.5, duration: 0.9, pitch: D1, velocity: 0.90}
+  - {beat: 6.5, duration: 1.4, pitch: C#1, velocity: 1.0}
+  - {beat: 8.0, duration: 1.4, pitch: F#1, velocity: 1.0}
+  - {beat: 9.5, duration: 1.0, pitch: A1, velocity: 0.94}
+  - {beat: 10.5, duration: 1.2, pitch: B1, velocity: 0.96, glide_ms: 48}
+  - {beat: 12.0, duration: 1.4, pitch: G1, velocity: 1.0}
+  - {beat: 13.5, duration: 0.9, pitch: F#1, velocity: 0.94}
+  - {beat: 14.5, duration: 1.4, pitch: C#1, velocity: 1.0}
+
+  # Eerie Memphis lo-fi piano arpeggio (16 beats)
+  memphis_piano:
+  - {beat: 0.0, duration: 1.8, pitch: F#3, velocity: 0.68}
+  - {beat: 1.0, duration: 1.8, pitch: C#4, velocity: 0.62}
+  - {beat: 2.0, duration: 1.8, pitch: A4, velocity: 0.66}
+  - {beat: 3.0, duration: 1.2, pitch: G#4, velocity: 0.58}
+  - {beat: 4.0, duration: 1.8, pitch: D3, velocity: 0.66}
+  - {beat: 5.0, duration: 1.8, pitch: A3, velocity: 0.60}
+  - {beat: 6.0, duration: 1.8, pitch: F#4, velocity: 0.64}
+  - {beat: 7.0, duration: 1.2, pitch: C#4, velocity: 0.60}
+  - {beat: 8.0, duration: 1.8, pitch: F#3, velocity: 0.68}
+  - {beat: 9.0, duration: 1.8, pitch: C#4, velocity: 0.62}
+  - {beat: 10.0, duration: 1.8, pitch: B4, velocity: 0.66}
+  - {beat: 11.0, duration: 1.2, pitch: A4, velocity: 0.60}
+  - {beat: 12.0, duration: 1.8, pitch: G3, velocity: 0.70}
+  - {beat: 13.0, duration: 1.8, pitch: D4, velocity: 0.64}
+  - {beat: 14.0, duration: 1.8, pitch: C#4, velocity: 0.68}
+  - {beat: 15.0, duration: 1.0, pitch: G4, velocity: 0.60}
+
+buses:
+- name: dark_room
+  volume_db: -7.5
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 320}
+  - type: lowpass
+    params: {cutoff_hz: 4500}
+  - type: convolution_reverb
+    params: {style: plate, decay_sec: 1.8, damping: 0.68, mix: 1.0}
+
+tracks:
+# 1. Punchy Modern Drift Phonk Kick (sidechain trigger)
+- name: phonk_kick
+  instrument: {engine: drums, preset: "808"}
+  volume_db: -0.5
+  patterns:
+  # Drop 1 (beats 16-48)
+  - {drum: kick, pattern: "X.....X...X.....", steps_per_beat: 4.0, start_beat: 16.0, repeat: 8}
+  # Drop 2 (beats 64-92)
+  - {drum: kick, pattern: "X.....X...X...o.", steps_per_beat: 4.0, start_beat: 64.0, repeat: 7}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 38}
+  - type: saturation
+    params: {drive: 0.55, mix: 0.75}
+  - type: compressor
+    params: {threshold_db: -10, ratio: 4.0, attack_ms: 4, release_ms: 65}
+
+# 2. Real FluidSynth TR-808 Snares, Claps & Rapid Memphis Hi-Hat Rolls
+- name: memphis_drums
+  instrument: {engine: soundfont, preset: drum_808}
+  volume_db: 0.2
+  humanize_ms: 3.5
+  humanize_velocity: 0.06
+  patterns:
+  # Intro hats (beats 4-15)
+  - {drum: hihat_closed, pattern: "x.g.x.g.x.g.x.xx", steps_per_beat: 4.0, start_beat: 4.0, repeat: 2}
+  - {drum: hihat_closed, pattern: "x.g.x.g.x.xx....", steps_per_beat: 4.0, start_beat: 12.0, repeat: 1}
+  # Drop 1 (beats 16-48): slamming backbeat snare+clap & aggressive hats
+  - {drum: snare, pattern: "........X.......", steps_per_beat: 4.0, start_beat: 16.0, repeat: 8}
+  - {drum: clap, pattern: "........X.......", steps_per_beat: 4.0, start_beat: 16.0, repeat: 8}
+  - {drum: hihat_closed, pattern: "x.x.x.xxx.x.x.x.", steps_per_beat: 4.0, start_beat: 16.0, repeat: 8}
+  - {drum: hihat_open, pattern: "......o.......o.", steps_per_beat: 4.0, start_beat: 16.0, repeat: 8}
+  # Breakdown build (beats 48-64): stripped rim/clap + rising snare roll at bar 16
+  - {drum: clap, pattern: "........o.......", steps_per_beat: 4.0, start_beat: 48.0, repeat: 3}
+  - {drum: hihat_closed, pattern: "x...x...x...x...", steps_per_beat: 4.0, start_beat: 48.0, repeat: 3}
+  - {drum: snare, pattern: "x.x.x.x.xxxxxxxx", steps_per_beat: 4.0, start_beat: 60.0, repeat: 1}
+  # Drop 2 (beats 64-92): maximum Memphis energy
+  - {drum: snare, pattern: "........X.......", steps_per_beat: 4.0, start_beat: 64.0, repeat: 7}
+  - {drum: clap, pattern: "........X.......", steps_per_beat: 4.0, start_beat: 64.0, repeat: 7}
+  - {drum: hihat_closed, pattern: "x.xxx.x.x.xxx.xx", steps_per_beat: 4.0, start_beat: 64.0, repeat: 7}
+  - {drum: hihat_open, pattern: "......o.......o.", steps_per_beat: 4.0, start_beat: 64.0, repeat: 7}
+  - {drum: crash, pattern: "X...............", steps_per_beat: 4.0, start_beat: 16.0, repeat: 1}
+  - {drum: crash, pattern: "X...............", steps_per_beat: 4.0, start_beat: 64.0, repeat: 1}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 120}
+  - type: high_shelf
+    params: {freq_hz: 6200, gain_db: 3.5}
+  - type: saturation
+    params: {drive: 0.35, mix: 0.65}
+  - type: ott
+    params: {depth: 0.42}
+  sends: {dark_room: -13.0}
+
+# 3. Filthy Distorted 808 Sub-Bass
+- name: bass_808
+  instrument:
+    engine: synth
+    preset: sub_808_bass
+    params:
+      drive: 2.6
+      cutoff_hz: 420.0
+      sustain: 0.88
+      release: 0.16
+  volume_db: -2.0
+  phrase_refs:
+  - {phrase: bass_808_main, beat: 16.0, repeat: 2, length_beats: 16.0}
+  - {phrase: bass_808_main, beat: 64.0, repeat: 1, length_beats: 16.0}
+  - {phrase: bass_808_main, beat: 80.0, repeat: 1, length_beats: 12.0}
+  notes:
+  # Final sustained 808 slam before tape-stop
+  - {beat: 92.0, duration: 2.5, pitch: F#1, velocity: 1.0}
+  sidechain:
+    source_track: phonk_kick
+    amount: 0.78
+    attack_ms: 3.0
+    release_ms: 115.0
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 32}
+  - type: saturation
+    params: {drive: 0.68, mix: 0.85}
+  - type: distortion
+    params: {drive: 0.44, mix: 0.55}
+  - type: lowpass
+    params: {cutoff_hz: 1150}
+
+# 4. Authentic Roland TR-808 Drift Phonk Cowbell (built-in 808_cowbell preset)
+- name: cowbell_808
+  instrument: {engine: synth, preset: 808_cowbell}
+  volume_db: -4.4
+  humanize_ms: 4.0
+  humanize_velocity: 0.05
+  phrase_refs:
+  # Intro dark filtered tease (beats 8-15)
+  - {phrase: cowbell_main, beat: 8.0, repeat: 1, length_beats: 7.0, velocity_scale: 0.72}
+  # Drop 1 (beats 16-48)
+  - {phrase: cowbell_main, beat: 16.0, repeat: 2, length_beats: 16.0}
+  # Breakdown ghostly echo (beats 48-60)
+  - {phrase: cowbell_main, beat: 48.0, repeat: 1, length_beats: 12.0, velocity_scale: 0.65}
+  # Drop 2 (beats 64-92): hyper variation + main hook
+  - {phrase: cowbell_hyper, beat: 64.0, repeat: 1, length_beats: 16.0}
+  - {phrase: cowbell_main, beat: 80.0, repeat: 1, length_beats: 12.0}
+  notes:
+  - {beat: 92.0, duration: 0.8, pitch: F#5, velocity: 1.0}
+  automation:
+  - param: lowpass_hz
+    points:
+    - {beat: 8, value: 1150}
+    - {beat: 15, value: 2600}
+    - {beat: 16, value: 3800}
+    - {beat: 48, value: 1100}
+    - {beat: 62, value: 2900}
+    - {beat: 64, value: 4200}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 460}
+  - type: peak_eq
+    params: {freq_hz: 1150, gain_db: 4.5, q: 1.4}
+  - type: lowpass
+    params: {cutoff_hz: 3600}
+  - type: distortion
+    params: {drive: 0.42, mix: 0.55}
+  - type: ott
+    params: {depth: 0.38}
+  - type: stereo_width
+    params: {width: 1.25}
+  sends: {dark_room: -10.5}
+
+# 5. Eerie Lo-Fi Memphis Piano
+- name: dark_piano
+  instrument: {engine: soundfont, preset: grand_piano}
+  volume_db: -8.5
+  pan: -0.22
+  humanize_ms: 9.0
+  humanize_velocity: 0.08
+  phrase_refs:
+  - {phrase: memphis_piano, beat: 0.0, repeat: 1, length_beats: 15.0}
+  - {phrase: memphis_piano, beat: 32.0, repeat: 1, length_beats: 16.0, velocity_scale: 0.78}
+  - {phrase: memphis_piano, beat: 48.0, repeat: 1, length_beats: 16.0, velocity_scale: 0.95}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 240}
+  - type: lowpass
+    params: {cutoff_hz: 2200}
+  - type: bitcrush
+    params: {bits: 10, sample_rate_hz: 18000, mix: 0.35}
+  - type: chorus
+    params: {rate_hz: 0.6, depth: 0.35, mix: 0.35}
+  sends: {dark_room: -6.5}
+
+# 6. Sinister Underground Choir Pad
+- name: memphis_choir
+  instrument: {engine: soundfont, preset: choir_aahs}
+  volume_db: -11.5
+  pan: 0.18
+  notes:
+  - {beat: 0.0, duration: 15.0, pitch: F#m, octave: 3, velocity: 0.65}
+  - {beat: 16.0, duration: 8.0, pitch: F#m, octave: 3, velocity: 0.72}
+  - {beat: 24.0, duration: 4.0, pitch: D, octave: 3, velocity: 0.68}
+  - {beat: 28.0, duration: 4.0, pitch: C#, octave: 3, velocity: 0.70}
+  - {beat: 48.0, duration: 8.0, pitch: F#m, octave: 3, velocity: 0.74}
+  - {beat: 56.0, duration: 4.0, pitch: G, octave: 3, velocity: 0.72}
+  - {beat: 60.0, duration: 3.5, pitch: C#, octave: 3, velocity: 0.76}
+  - {beat: 64.0, duration: 16.0, pitch: F#m, octave: 3, velocity: 0.74}
+  - {beat: 80.0, duration: 12.0, pitch: F#m, octave: 3, velocity: 0.72}
+  automation:
+  - param: expression
+    points:
+    - {beat: 0, value: 0.45}
+    - {beat: 14, value: 0.85}
+    - {beat: 16, value: 0.65}
+    - {beat: 48, value: 0.82}
+    - {beat: 63, value: 0.95}
+    - {beat: 64, value: 0.70}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 280}
+  - type: lowpass
+    params: {cutoff_hz: 2800}
+  - type: stereo_width
+    params: {width: 1.45}
+  sends: {dark_room: -5.5}
+
+# 7. Dark Phonk Impact / Tape Transitions
+- name: transitions
+  instrument: {engine: sfx, preset: bass_boom}
+  volume_db: -4.5
+  notes:
+  - {beat: 16.0, duration: 1.5, pitch: bass_boom, velocity: 0.95}
+  - {beat: 64.0, duration: 1.5, pitch: bass_boom, velocity: 1.0}
+
+master:
+  target_lufs: -9.5
+  true_peak_db: -0.8
+  glue_compression: true
+  warmth: 0.48
+  stereo_width: 1.12
+  fx:
+  - type: tape_stop
+    params:
+      triggers:
+      - {beat: 15.0, duration_beats: 1.0}
+      - {beat: 93.0, duration_beats: 2.5}

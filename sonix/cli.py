@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any, Dict
 import yaml
 
+from . import __version__
 from .schema import MusicProjectSpec, SfxAssetSpec, SfxPackSpec
 from .engines.synth import SYNTH_PRESETS
 from .engines.drums import DRUM_VOICES
@@ -159,7 +161,10 @@ def cmd_presets(_args: argparse.Namespace) -> None:
 
 def cmd_setup_soundfont(args: argparse.Namespace) -> None:
     info = setup_soundfont_and_fluidsynth(hq=bool(getattr(args, "hq", False)))
-    print(json.dumps({"ok": True, **info}, indent=2))
+    ok = bool(info.get("ok", False))
+    print(json.dumps(info, indent=2))
+    if not ok:
+        sys.exit(1)
 
 
 def cmd_midi_import(args: argparse.Namespace) -> None:
@@ -185,6 +190,7 @@ def cmd_validate(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="sonix", description="Sonix: Agent-first universal studio audio engine")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_ren = sub.add_parser("render", help="Render a multi-track music project YAML/JSON to audio")

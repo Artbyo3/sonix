@@ -74,10 +74,21 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
         warnings.append(f"too_quiet: Integrated loudness is {lufs} LUFS.")
     if crest_db < 4.5 and peak > 0.1:
         warnings.append(f"over_compressed: Crest factor is very low ({crest_db} dB); dynamics may feel squashed.")
+    if bands_pct["bass_60_250hz"] > 48.0:
+        warnings.append(
+            f"bass_heavy: Heavy energy in 60-250 Hz ({bands_pct['bass_60_250hz']}%); "
+            "highpass pads/chords at 140-220 Hz or lower bass/kick."
+        )
     if bands_pct["low_mid_250_500hz"] > 38.0:
         warnings.append("muddy_low_mids: Heavy energy in 250-500 Hz; consider a -2 to -4 dB peak_eq cut.")
     if bands_pct["upper_mid_2_4khz"] > 28.0:
         warnings.append("harsh_upper_mids: Strong 2-4 kHz energy; consider taming harshness with EQ or lowpass.")
+    presence_total = round(bands_pct["upper_mid_2_4khz"] + bands_pct["presence_4_6khz"], 2)
+    if presence_total < 2.0 and peak > 0.1:
+        warnings.append(
+            f"dark_veiled_mix: Very low 2-6 kHz presence ({presence_total}%); "
+            "open lowpass filters, lift hats/leads, or boost 3 kHz."
+        )
 
     return {
         "duration_sec": dur_sec,

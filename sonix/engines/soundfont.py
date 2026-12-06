@@ -153,7 +153,42 @@ def find_default_soundfont() -> Optional[Path]:
     return None
 
 
-def setup_soundfont_and_fluidsynth(hq: bool = False) -> Dict[str, str]:
+def _fluidsynth_install_hint() -> str:
+    import sys
+
+    if sys.platform == "darwin":
+        return "brew install fluid-synth"
+    if sys.platform.startswith("linux"):
+        return (
+            "sudo apt-get update && sudo apt-get install -y fluidsynth "
+            "(or on ephemeral VMs without root persistence: extract via `apt-get download fluidsynth libfluidsynth3` "
+            "+ `dpkg -x` into ~/.sonix/rootfs with a wrapper at ~/.sonix/bin/fluidsynth/fluidsynth setting LD_LIBRARY_PATH)"
+        )
+    return "Re-run `sonix setup-soundfont` or install FluidSynth from https://github.com/FluidSynth/fluidsynth/releases"
+
+
+def preflight_soundfont(tracks: List[TrackSpec]) -> None:
+    """Fail fast before rendering if any soundfont track lacks FluidSynth or a SoundFont file."""
+    sf_tracks = [t for t in tracks if t.instrument.engine == "soundfont"]
+    if not sf_tracks:
+        return
+    if find_fluidsynth() is None:
+        raise RuntimeError(
+            "FluidSynth binary not found (required by soundfont tracks: "
+            + ", ".join(t.name for t in sf_tracks)
+            + f"). Install FluidSynth first: {_fluidsynth_install_hint()}"
+        )
+    default_sf = find_default_soundfont()
+    for t in sf_tracks:
+        sf_path = Path(t.instrument.soundfont_path) if t.instrument.soundfont_path else default_sf
+        if sf_path is None or not sf_path.exists():
+            raise RuntimeError(
+                f"SoundFont file not found for track {t.name!r}. "
+                "Run `sonix setup-soundfont` (or `sonix setup-soundfont --hq`) first."
+            )
+
+
+def setup_soundfont_and_fluidsynth(hq: bool = False) -> Dict[str, object]:
     """Download FluidSynth (Windows x64 if missing) and GeneralUser GS (or --hq MuseScore General) SoundFont into ~/.sonix."""
     import sys
 
@@ -187,10 +222,16 @@ def setup_soundfont_and_fluidsynth(hq: bool = False) -> Dict[str, str]:
         if not sf_path.exists():
             urllib.request.urlretrieve(DEFAULT_SOUNDFONT_URL, sf_path)
 
-    return {
-        "fluidsynth": str(exe) if exe else "MISSING (install fluidsynth via apt/brew)",
-        "soundfont": str(sf_path),
+    sf_ok = sf_path.exists()
+    ok = (exe is not None) and sf_ok
+    result: Dict[str, object] = {
+        "ok": ok,
+        "fluidsynth": str(exe) if exe else "MISSING",
+        "soundfont": str(sf_path) if sf_ok else "MISSING",
     }
+    if exe is None:
+        result["install_hint"] = _fluidsynth_install_hint()
+    return result
 
 
 def render_soundfont_track(

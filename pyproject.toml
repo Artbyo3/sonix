@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sonix"
-version = "0.5.0"
+version = "0.5.1"
 description = "Agent-first universal studio audio engine for multi-genre music composition, sampling, mixing, mastering, and layered SFX production."
 readme = "README.md"
 license = { file = "LICENSE" }

@@ -95,3 +95,54 @@ def test_wavetable_lfo_ott_and_breakbeat_kit():
     assert master.shape[0] == 2
     assert float(np.max(np.abs(stems["wobble"]))) > 0.05
     assert float(np.max(np.abs(stems["drums"]))) > 0.05
+
+
+def test_808_cowbell_and_analyzer_spectral_warnings():
+    from sonix.analysis.diagnostics import analyze_audio
+
+    spec = MusicProjectSpec.model_validate({
+        "name": "cowbell_test",
+        "bpm": 134.0,
+        "duration_beats": 4.0,
+        "tail_seconds": 0.3,
+        "tracks": [
+            {
+                "name": "cb",
+                "instrument": {"engine": "synth", "preset": "808_cowbell"},
+                "notes": [
+                    {"beat": 0.0, "duration": 0.5, "pitch": "F#5", "velocity": 0.9},
+                    {"beat": 1.0, "duration": 0.5, "pitch": "A5", "velocity": 0.9},
+                ],
+            }
+        ],
+    })
+    master, stems = render_project(spec)
+    assert float(np.max(np.abs(stems["cb"]))) > 0.05
+
+    # Pure 120 Hz sine wave -> should trigger both bass_heavy and dark_veiled_mix
+    sr = 48000
+    t = np.arange(sr, dtype=np.float32) / sr
+    sine_120 = 0.3 * np.sin(2.0 * np.pi * 120.0 * t)
+    report = analyze_audio(np.stack([sine_120, sine_120], axis=0), sr)
+    joined = " ".join(report["warnings"])
+    assert "bass_heavy" in joined
+    assert "dark_veiled_mix" in joined
+    assert report["status"] == "needs_attention"
+
+
+def test_preflight_soundfont_fails_fast_when_missing():
+    from unittest.mock import patch
+    from sonix.engines.soundfont import preflight_soundfont
+    from sonix.schema import TrackSpec
+
+    tr = TrackSpec.model_validate({
+        "name": "piano",
+        "instrument": {"engine": "soundfont", "preset": "grand_piano"},
+        "notes": [{"beat": 0.0, "duration": 1.0, "pitch": "C4"}],
+    })
+    with patch("sonix.engines.soundfont.find_fluidsynth", return_value=None):
+        try:
+            preflight_soundfont([tr])
+            assert False, "Expected RuntimeError when FluidSynth is missing"
+        except RuntimeError as exc:
+            assert "FluidSynth" in str(exc)

@@ -1,0 +1,106 @@
+# Worked reference template for arranging real vocal / spoken-word audio files on a Sonix timeline.
+# Key rules demonstrated:
+#   1. Place clips by MEASURED duration (in beats = sec * bpm / 60) with breathing room, never a blind fixed grid.
+#   2. Use trim_silence + normalize_rms_db + fade_ms so raw recordings sit cleanly without clicks.
+#   3. Carve 2-4 kHz in backing pads/chords and highpass pads at 180+ Hz so vocals cut through clearly.
+#   4. Use time_rewind on a clip (or track FX) for tape-rewind DJ/breakcore transitions.
+# Replace `path:` values with your own local .wav / .mp3 / .flac files before rendering.
+
+name: vocal_chop_template
+bpm: 120.0
+sample_rate: 48000
+duration_beats: 32
+tail_seconds: 2.5
+seed: 101
+
+phrases:
+  chords:
+  - {beat: 0.0, duration: 3.8, pitch: Am9, octave: 3, velocity: 0.68, strum_ms: 24, spread: true}
+  - {beat: 4.0, duration: 3.8, pitch: Fmaj7, octave: 3, velocity: 0.66, strum_ms: 24, spread: true}
+  - {beat: 8.0, duration: 3.8, pitch: Dm9, octave: 3, velocity: 0.68, strum_ms: 24, spread: true}
+  - {beat: 12.0, duration: 3.8, pitch: E7, octave: 3, velocity: 0.70, strum_ms: 22, spread: true}
+
+buses:
+- name: vocal_plate
+  volume_db: -9.0
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 380}
+  - type: convolution_reverb
+    params: {style: plate, decay_sec: 2.1, damping: 0.55, mix: 1.0}
+
+tracks:
+- name: vocals
+  instrument: {engine: sampler}
+  volume_db: -1.5
+  clips:
+  # Line 1: ~2.6s spoken phrase (5.2 beats @ 120 BPM) -> leave ~2.8 beats breath before Line 2
+  - path: ./vocals/line_01.wav
+    beat: 0.5
+    trim_silence: true
+    normalize_rms_db: -16.0
+    fade_ms: 15.0
+    gain_db: 0.0
+  # Line 2: ~3.1s phrase (6.2 beats @ 120 BPM)
+  - path: ./vocals/line_02.wav
+    beat: 8.5
+    trim_silence: true
+    normalize_rms_db: -16.0
+    fade_ms: 15.0
+  # Stuttered & rewound vocal hook before beat 16 drop
+  - path: ./vocals/line_02.wav
+    beat: 15.0
+    duration_sec: 0.5
+    trim_silence: true
+    time_rewind: true
+    fade_ms: 10.0
+    gain_db: -1.0
+  # Chorus vocal pitched up +12 semitones as an ethereal chop
+  - path: ./vocals/hook_01.wav
+    beat: 16.5
+    trim_silence: true
+    normalize_rms_db: -15.5
+    fade_ms: 12.0
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 110}
+  - type: peak_eq
+    params: {freq_hz: 3200, gain_db: 2.5, q: 1.2}
+  - type: compressor
+    params: {threshold_db: -18, ratio: 3.0, attack_ms: 8, release_ms: 90}
+  sends: {vocal_plate: -8.5}
+
+- name: rhodes_bed
+  instrument: {engine: soundfont, preset: rhodes_ep}
+  volume_db: -6.5
+  phrase_refs:
+  - {phrase: chords, beat: 0.0, repeat: 2, length_beats: 16.0}
+  fx:
+  - type: highpass
+    params: {cutoff_hz: 190}
+  # Carve vocal presence pocket at 3.2 kHz so speech stays crystal clear
+  - type: peak_eq
+    params: {freq_hz: 3200, gain_db: -3.0, q: 1.2}
+  sends: {vocal_plate: -12.0}
+
+- name: sub_bass
+  instrument: {engine: synth, preset: sub_808_bass}
+  volume_db: -4.0
+  notes:
+  - {beat: 16.0, duration: 3.8, pitch: A1, velocity: 0.88}
+  - {beat: 20.0, duration: 3.8, pitch: F1, velocity: 0.86}
+  - {beat: 24.0, duration: 3.8, pitch: D2, velocity: 0.86}
+  - {beat: 28.0, duration: 3.8, pitch: E1, velocity: 0.90}
+
+- name: drums
+  instrument: {engine: soundfont, preset: drum_standard}
+  volume_db: -2.0
+  patterns:
+  - {drum: kick, pattern: "X.......X..o....", steps_per_beat: 4.0, start_beat: 16.0, repeat: 4}
+  - {drum: snare, pattern: "....X.......X...", steps_per_beat: 4.0, start_beat: 16.0, repeat: 4}
+  - {drum: hihat_closed, pattern: "x.g.x.g.x.g.x.o.", steps_per_beat: 4.0, start_beat: 16.0, repeat: 4}
+
+master:
+  target_lufs: -13.0
+  true_peak_db: -1.0
+  glue_compression: true

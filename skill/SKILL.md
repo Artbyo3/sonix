@@ -9,64 +9,152 @@ description: >-
   falling back to basic Web Audio API oscillators.
 ---
 
-# Sonix — Agent-First Universal Studio Audio Engine (v0.5.0)
+# Sonix — Agent-First Universal Studio Audio Engine (v0.5.1)
 
-Never fall back to thin, synthetic Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
+Never fall back to thin Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
 
-## Quick Command Reference
+## 1. Quick Command Reference & Setup
 
 ```powershell
-# One-time setup: download FluidSynth C++ binary + GeneralUser GS (add --hq for MuseScore General HQ library)
+# Always verify installed version at the start of a session
+sonix --version
+
+# One-time setup: FluidSynth + GeneralUser GS (add --hq for MuseScore General HQ library)
+# Exits non-zero with OS install hints if FluidSynth binary is missing.
 sonix setup-soundfont
 
-# Inspect all available SoundFont instruments, synth presets, drum voices, SFX archetypes, and FX units
+# Inspect all available SoundFont instruments, synth presets, drum voices, SFX archetypes, and FX
 sonix presets
 
-# Render a full multi-track DAW music project + diagnostics + instant HTML player (--cache for instant tweaks!)
+# Validate a YAML/JSON spec without rendering
+sonix validate project.yaml
+
+# Render a full multi-track DAW music project + diagnostics + instant HTML player (--cache for fast tweaks)
 sonix render project.yaml -o out.wav --analyze --cache --player player.html
 
-# Render a multi-asset SFX pack or custom layered SFX spec
-sonix sfx sfx_pack.yaml -o ./sfx_out --analyze
-
-# Quick single SFX archetype with organic variations
+# Render SFX from a spec YAML or quick archetype name
 sonix sfx cinematic_impact -o ./impacts --variations 4 --analyze
 
 # Analyze any audio file (LUFS, True Peak, 7-band spectrum, stereo correlation, mix warnings)
 sonix analyze out.wav
-
-# Import an existing MIDI file into an editable Sonix project
-sonix midi-import song.mid -o song.yaml
 ```
 
-## Choosing the Right Engine (No Plastic Sound!)
+### Linux / Ephemeral VM FluidSynth Fallback (persists in `$HOME`)
+If `apt install` does not survive VM restarts or you lack root, extract FluidSynth into `~/.sonix/rootfs` with a wrapper at `~/.sonix/bin/fluidsynth/fluidsynth` (which `sonix` auto-discovers):
+```bash
+mkdir -p ~/.sonix/rootfs ~/.sonix/bin/fluidsynth && cd /tmp
+apt-get download fluidsynth libfluidsynth3 && for f in *.deb; do dpkg -x "$f" ~/.sonix/rootfs; done
+cat << 'EOF' > ~/.sonix/bin/fluidsynth/fluidsynth
+#!/bin/sh
+export LD_LIBRARY_PATH="$HOME/.sonix/rootfs/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"
+exec "$HOME/.sonix/rootfs/usr/bin/fluidsynth" "$@"
+EOF
+chmod +x ~/.sonix/bin/fluidsynth/fluidsynth
+```
 
-- **`engine: soundfont` (DEFAULT for real acoustic/orchestral/band instruments & real drums)**: Renders in native C++ via FluidSynth using real multi-sampled recordings (`grand_piano`, `string_ensemble`, `slow_strings`, `tremolo_strings`, `french_horn`, `brass_section`, `choir_aahs`, `concert_harp`, `timpani`, `nylon_guitar`, `overdrive_guitar`, `finger_bass`, `slap_bass`, `alto_sax`, `flute`, `drum_standard`, `drum_power`, `drum_jazz`, `drum_orchestra`, etc.). Supports MIDI CC11 (`param: expression`) and CC1 (`param: modulation`) automation lanes for organic orchestral crescendos!
-- **`engine: sampler` & `track.clips`**:
-  - Use **`clips:`** on any track to arrange multiple audio files (vocal chops, dialogue, risers, Foley) directly on the timeline with `beat`, `gain_db`, `pan`, `trim_silence: true`, `normalize_rms_db: -14.0`, `pitch_semitones`, `reverse: true`, or `time_rewind: true` (accelerating varispeed rewind).
-  - Use **`engine: sampler`** with per-note `reverse: true`, `slice_index: N`, `stutter: N`, and `params: {}` for single-track pitched Amen breakcore rolls, reverse snare suction, and granular clouds.
-- **`engine: synth` / `engine: drums`**: Electronic/analog synthesis (Reese bass, Acid 303, supersaw leads, 808/909/lofi drums).
-- **`engine: sfx`**: Layered risers, impacts, explosions, glitches, and Foley.
+## 2. Sound → Preset Lookup Table (No Plastic Sound!)
 
-## Key Capabilities (v0.5.0)
+Default to **`engine: soundfont`** for real acoustic, orchestral, band, and live drum instruments (rendered in native C++ FluidSynth). Use **`engine: synth`** for electronic bass/leads/cowbell/wavetables, **`engine: sampler`** for audio clips/breaks, and **`engine: sfx`** for risers/impacts/Foley.
 
-1. **Reusable Phrases (`project.phrases` + `track.phrase_refs`)**: Define melodic/chord motifs once and place them across tracks with `repeat`, `length_beats`, `transpose`, and `velocity_scale`—cutting YAML size and authoring time in half.
-2. **Tempo Automation (`project.tempo_map`)**: Smooth *ritardando*, *accelerando*, or mid-song BPM switches (`[{beat: 0, value: 96}, {beat: 60, value: 96}, {beat: 72, value: 68}]`) across synth, sampler, drums, and FluidSynth MIDI.
-3. **Modern Electronic Sound Design**: Tempo-synced LFO modulation (`lfo_beats`, `lfo_cutoff_hz`, `lfo_amp`, `lfo_pitch_cents`), morphing wavetable oscillator (`wave: wavetable`, presets `neuro_wobble`, `wavetable_pad`), 3-band multiband **`ott`** compressor FX, and acoustic-backed `drums` (`preset: breakbeat` / `acoustic`).
-4. **Native Audio-Clip Timeline (`track.clips`)**: Place vocal chops or loops directly in YAML with `trim_silence`, `normalize_rms_db`, `fade_ms`, `reverse`, and `time_rewind`.
-5. **Per-Note `reverse`, `slice_index`, `stutter`, `params` & Beat-Synced `time_rewind`/`tape_stop` Triggers**: Full breakbeat chopping and varispeed transitions on any track, bus, or master.
-6. **Orchestral CC11 Expression Swells, `--cache` Stem Caching, & One-Shot `--player out.html`**: Fast ~4–6s prompt-to-finish workflow across all genres.
+| Sound You Want | Engine | Preset | Notes / Tip |
+|---|---|---|---|
+| **808 Drift Phonk Cowbell** | `synth` | `808_cowbell` | Exact TR-808 `540/800 Hz` ratio; add `distortion` + `ott` |
+| **808 Sub-Bass / Glide** | `synth` | `sub_808_bass` | Add `glide_ms: 45–60` on slide notes + `saturation` + sidechain to kick |
+| **Dark Reese / DnB Bass** | `synth` | `reese_bass` | Sustain long slabs; sidechain to kick |
+| **Modern Neuro / Dubstep Wobble** | `synth` | `neuro_wobble` | Tempo-synced wavetable LFO; pair with `ott` |
+| **Amen / Breakcore Kit** | `soundfont` or `drums` | `drum_power` / `breakbeat` | `soundfont` `drum_power` or `drums` `breakbeat` (real acoustic one-shots) |
+| **808 Trap / Phonk Kit** | `soundfont` + `drums` | `drum_808` + `808` | Layer `drums` `808` kick (sidechain source) + `soundfont` `drum_808` snare/clap/hats |
+| **Neo-Soul / Jazz / Lo-Fi Kit** | `soundfont` | `drum_jazz` or `drum_brush` | Set `swing: 0.25–0.35`, `humanize_ms: 7–9` |
+| **Grand Piano / Rhodes / Organ** | `soundfont` | `grand_piano`, `rhodes_ep`, `church_organ` | Use `strum_ms: 20–35`, `spread: true`, `highpass: 150–200 Hz` |
+| **Strings / Brass / Choir** | `soundfont` | `string_ensemble`, `slow_strings`, `french_horn`, `choir_aahs` | Automate `param: expression` (MIDI CC11) for real swells |
+| **Lead Horn / Sax / Flute / Violin** | `soundfont` | `alto_sax`, `violin`, `cello`, `trumpet`, `flute` | Add `humanize_ms: 6–9` + CC11 `expression` dynamics |
+| **Electric / Acoustic Bass** | `soundfont` | `finger_bass`, `slap_bass`, `acoustic_bass` | `lowpass: 1600 Hz`, `saturation`, `compressor` |
+| **Vocal Chops / Spoken Audio** | `sampler` | *(use `clips:`)* | Use `trim_silence`, `normalize_rms_db`, `fade_ms`, `time_rewind` |
+| **Sub Drop / Impact / Riser** | `sfx` | `bass_boom`, `cinematic_impact`, `riser` | On `sfx` tracks, `note.pitch` is the archetype name (`pitch: bass_boom`) |
 
-## Agent Workflow (Render -> Listen -> Analyze -> Iterate)
+## 3. Core YAML Building Blocks (v0.5.x)
 
-1. **Discover capabilities**: Run `sonix presets` if you need exact preset, drum, archetype, or FX names.
-2. **Author a declarative spec** (`.yaml` or `.json`) using `MusicProjectSpec` or `SfxPackSpec`.
-3. **Render with `--analyze --cache`**: Inspect JSON diagnostics (`integrated_lufs`, `peak_dbfs`, `crest_factor_db`, `stereo_correlation`, `spectral_balance_pct`, `warnings`).
-4. **Audition & self-correct**: Listen to the rendered WAV/MP3 via `read_file` to judge actual musical cohesion, vocal intelligibility, and transitions—not just LUFS numbers—and iterate with `--cache`.
+Copy-paste these exact field shapes (no need to inspect `schema.py`):
 
-## Production & Musical Cohesion Best Practices
+```yaml
+# Reusable motifs (define once at project root, place anywhere with repeat/transpose/velocity_scale)
+phrases:
+  main_hook:
+  - {beat: 0.0, duration: 0.5, pitch: F#5, velocity: 0.95}
+  - {beat: 0.75, duration: 0.5, pitch: A5, velocity: 0.90}
 
-- **Preserve harmonic & timbral cohesion across drops**: Never build a dark, atmospheric, emotional intro and then break it with a bright/cheesy high-register synth lead or choppy MIDI bass. Keep the same chord world and dark spectral weight, escalating through density, pitched break chops, and orchestral/choir swells.
-- **Atmospheric breakcore low end**: Prefer long, sustained, gliding `reese_bass` and `sub_808_bass` slabs with pitch-bent turnarounds sidechained to `kick_sub` over choppy staccato bass riffs.
-- **Vocal clarity in dense mixes**: Normalize vocal clips (`normalize_rms_db: -13` to `-15`), highpass at `95 Hz`, boost `3.2 kHz` (+2.5–3 dB), and lightly sidechain orchestra/pads from the vocal track (`depth_db: -2.0` to `-3.0`).
-- **Always highpass non-bass tracks** (`highpass` at 90–200 Hz on keys/pads/leads/FX) and use shared Send/Return Reverb & Delay buses (`convolution_reverb`, `ping_pong_delay`) to glue the mix.
-- **Use humanization & groove**: Add `humanize_ms: 2.5–8`, `humanize_velocity: 0.05–0.08`, `swing: 0.05–0.25`, and `strum_ms: 12–28` on chords.
+# Smooth tempo automation (ritardando / accelerando / BPM changes)
+tempo_map:
+- {beat: 0, value: 94}
+- {beat: 58, value: 94}
+- {beat: 64, value: 76}
+
+tracks:
+- name: lead
+  instrument: {engine: synth, preset: 808_cowbell}
+  phrase_refs:
+  - {phrase: main_hook, beat: 16.0, repeat: 4, length_beats: 4.0, transpose: 0, velocity_scale: 1.0}
+  sidechain: {source_track: kick, amount: 0.75, attack_ms: 3.0, release_ms: 110.0}
+  automation:
+  - param: lowpass_hz   # valid: volume_db, pan, lowpass_hz, highpass_hz, expression, modulation
+    points: [{beat: 0, value: 1200}, {beat: 16, value: 4200}]
+  fx:
+  - {type: ott, params: {depth: 0.4, upward_db: 5.0}}
+
+- name: vocals
+  instrument: {engine: sampler}
+  clips:
+  - {path: ./vocals/line_01.wav, beat: 0.5, trim_silence: true, normalize_rms_db: -15.5, fade_ms: 15.0}
+  - {path: ./vocals/line_01.wav, beat: 15.0, duration_sec: 0.5, time_rewind: true, fade_ms: 10.0}
+
+master:
+  target_lufs: -11.0
+  true_peak_db: -0.9
+  glue_compression: true
+  fx:
+  - {type: tape_stop, params: {triggers: [{beat: 15.0, duration_beats: 1.0}, {beat: 93.0, duration_beats: 2.5}]}}
+```
+
+## 4. Drum Pattern Notation & Canonical Patterns
+
+Step characters (`steps_per_beat: 4.0` = 16th-note grid, 16 chars = 1 bar):
+`X` = accent (`1.0`) · `x` = normal (`0.85`) · `o` = medium/open (`0.58`) · `g` = ghost (`0.30`) · `.` = rest.
+
+- **Drift Phonk / Trap (130–145 BPM, half-time snare on beat 3):**
+  - `kick`: `"X.....X...X....."` · `snare`/`clap`: `"........X......."` · `hihat_closed`: `"x.xxx.x.x.xxx.xx"`
+- **Amen Break / Breakcore (165–180 BPM):**
+  - `kick`: `"X.X.......XX...."` · `snare`: `"....X..g.g..X..g"` · `hihat_closed`: `"x.x.x.x.x.x.x.x."` (vary every 2–4 bars with fills/stutters!)
+- **Neo-Soul / Dilla Pocket (84–98 BPM, `swing: 0.30–0.36`):**
+  - `kick`: `"X......o..X...g."` · `snare`: `"....X..g....X..g"` · `hihat_closed`: `"x.g.x.g.x.g.x.o."`
+- **Four-on-the-Floor House / Techno (122–132 BPM):**
+  - `kick`: `"X...X...X...X..."` · `clap`: `"....X.......X..."` · `hihat_open`: `"..o...o...o...o."`
+
+## 5. Genre Recipes & Shipped Reference Examples
+
+- **Drift / Memphis Phonk** (`examples/midnight_touge.yaml`): `130–142 BPM`, F♯/D minor or Phrygian. Core: `808_cowbell` hook + distorted gliding `sub_808_bass` + `drum_808` rolls + lo-fi `grand_piano`/`choir_aahs` + `tape_stop` drops. Structure: 4-bar eerie intro → 8-bar Drop 1 → 4-bar breakdown + snare roll → 8-bar hyper Drop 2.
+- **Neo-Soul / Jazz-Funk / Lo-Fi** (`examples/velvet_subway.yaml`): `84–98 BPM`, extended 9th/13th chords (`Gm9`, `C13`, `D7#9`). Core: swung `drum_jazz` + `finger_bass` + `rhodes_ep` + `nylon_guitar`/`vibraphone` + expressive CC11 `alto_sax` melody + `tempo_map` ritardando ending.
+- **Breakcore / Atmospheric DnB**: `168–180 BPM`, minor/Phrygian. Core: `drum_power` or `breakbeat` kit (constantly varied fills, never a static 64-beat loop) + long gliding `reese_bass`/`sub_808_bass` + real `string_ensemble`/`grand_piano`/`choir_aahs` melody + `time_rewind` transitions.
+- **Cinematic / Orchestral**: `70–110 BPM`. Core: `church_organ` or `grand_piano` motif + `string_ensemble`/`cello` counter-melody + `french_horn`/`brass_section` with CC11 `expression` swells + `timpani`/`taiko_drum` + `tempo_map` rubato.
+- **Vocal Chop / Spoken-Word Arrangement** (`examples/vocal_chop_template.yaml`): Place `track.clips` by measured clip duration (`sec * bpm / 60` + breath gap), carve `3.2 kHz` (`-3 dB`) on pads, boost `3.2 kHz` (`+2.5 dB`) on vocals.
+
+## 6. Pre-Render Musical Checklist (MANDATORY)
+
+A technically clean `-12 LUFS` render with zero warnings can still be bad music. Before rendering, verify ALL 5:
+1. **Real melody / hook**: The track has an actual lead melody or counter-line that develops across sections — never just chord slabs + mechanical arps.
+2. **No stale loops**: No drum or lead pattern repeats unchanged for more than `16 beats` (add fills, ghost notes, octave jumps, drop-outs, or secondary percussion).
+3. **Harmonic movement**: Progressions move or re-voice between sections (A-section vs B-section/Bridge), not one identical loop from start to finish.
+4. **Section density contrast**: Clearly distinct energy tiers (intro → build → drop → breakdown → final climax).
+5. **Natural vocal timing**: Spoken/vocal `clips` are spaced by their real measured duration + breath room, NEVER blindly stamped on a fixed 8-beat grid.
+
+## 7. Analyze Thresholds & Mandatory Fix Loop
+
+Run `sonix render ... --analyze --cache` and **audition the audio via `read_file`**. If ANY threshold below is tripped, **fix the YAML and re-render — never ship the first pass**:
+
+| Diagnostic Metric | Threshold | Fix |
+|---|---|---|
+| `bass_60_250hz` | **> 48%** (muddy / bass-swamped) | Highpass all non-bass tracks (`150–220 Hz`), lower bass/pads `-2 to -4 dB` |
+| `low_mid_250_500hz` | **> 38%** (boxy) | Add `peak_eq` cut (`-2.5 to -4 dB` at `320–400 Hz`) on keys/pads/guitars |
+| `upper_mid_2_4khz + presence_4_6khz` | **< 2.0%** (dark / muffled, or < 3% with vocals) | Open lowpass filters, lift hats/lead `+1.5 to +3 dB`, boost `3.2 kHz` on vocals/lead, duck pads |
+| `crest_factor_db` | **< 4.5 dB** (squashed) | Lower `target_lufs` by `1.5–2 dB` or reduce `ott` depth / saturation |
+| `stereo_correlation` | **< 0.15** (phase risk) | Reduce `stereo_width` (< `1.4`) or chorus depth; keep sub-bass mono |
+| `warnings` | Non-empty (`status: needs_attention`) | Address every warning before presenting the track to the user |
