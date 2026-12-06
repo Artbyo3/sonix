@@ -181,6 +181,53 @@ def _varispeed_scrub(seg: np.ndarray, speed_curve: np.ndarray) -> np.ndarray:
     return np.stack([l, r], axis=0)
 
 
+def _apply_ott_multiband(
+    audio: np.ndarray,
+    sr: int,
+    depth: float = 0.5,
+    low_hz: float = 250.0,
+    high_hz: float = 2500.0,
+    upward_db: float = 6.0,
+    out_gain_db: float = 0.0,
+) -> np.ndarray:
+    """3-band OTT-style upward + downward multiband compressor for modern electronic polish."""
+    d = float(np.clip(depth, 0.0, 1.0))
+    if d < 1e-4:
+        return audio
+    nyq = sr * 0.5
+    sos_lo = signal.butter(4, np.clip(low_hz / nyq, 0.005, 0.45), btype="low", output="sos")
+    sos_hi = signal.butter(4, np.clip(high_hz / nyq, 0.05, 0.95), btype="high", output="sos")
+
+    lo = signal.sosfiltfilt(sos_lo, audio, axis=1).astype(np.float32)
+    hi = signal.sosfiltfilt(sos_hi, audio, axis=1).astype(np.float32)
+    mid = (audio - lo - hi).astype(np.float32)
+
+    def _ott_band(band: np.ndarray, thresh_down: float, thresh_up: float) -> np.ndarray:
+        # Fast RMS envelope (~15ms window)
+        win = max(64, int(0.015 * sr))
+        ker = np.ones(win, dtype=np.float32) / float(win)
+        mono_sq = 0.5 * (band[0] ** 2 + band[1] ** 2)
+        rms = np.sqrt(np.maximum(1e-10, np.convolve(mono_sq, ker, mode="same")))
+        db = 20.0 * np.log10(rms + 1e-7)
+        # Downward compression above thresh_down (4:1) + upward expansion/boost below thresh_up
+        gain_db = np.zeros_like(db)
+        over = db > thresh_down
+        gain_db[over] = -(db[over] - thresh_down) * 0.75
+        under = (db < thresh_up) & (db > -60.0)
+        gain_db[under] = np.minimum(float(upward_db), (thresh_up - db[under]) * 0.45)
+        gain = (10.0 ** (gain_db / 20.0)).astype(np.float32)
+        return (band * gain[None, :]).astype(np.float32)
+
+    wet = (
+        _ott_band(lo, -16.0, -34.0)
+        + _ott_band(mid, -18.0, -36.0)
+        + _ott_band(hi, -20.0, -38.0)
+    )
+    if abs(out_gain_db) > 1e-4:
+        wet *= float(10.0 ** (out_gain_db / 20.0))
+    return ((1.0 - d) * audio + d * wet).astype(np.float32)
+
+
 def _apply_tape_stop(audio: np.ndarray, sr: int, bpm: float, at_beat: float = 0.0, duration_sec: float = 0.4) -> np.ndarray:
     """Real varispeed tape-stop pitch slowdown inserted at `at_beat`."""
     out = audio.copy()
@@ -386,6 +433,16 @@ def apply_fx_chain(audio: np.ndarray, sr: int, fx_list: List[FxUnitSpec], bpm: f
                 decay_sec=float(p.get("decay_sec", 2.0)),
                 damping=float(p.get("damping", 0.5)),
                 mix=float(p.get("mix", 0.25)),
+            )
+        elif t == "ott":
+            _flush_board()
+            cur = _apply_ott_multiband(
+                cur, sr,
+                depth=float(p.get("depth", 0.5)),
+                low_hz=float(p.get("low_hz", 250.0)),
+                high_hz=float(p.get("high_hz", 2500.0)),
+                upward_db=float(p.get("upward_db", 6.0)),
+                out_gain_db=float(p.get("out_gain_db", 0.0)),
             )
         elif t == "tape_stop":
             _flush_board()

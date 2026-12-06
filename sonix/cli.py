@@ -139,7 +139,7 @@ def cmd_presets(_args: argparse.Namespace) -> None:
         "soundfont_instruments": sorted(SOUNDFONT_INSTRUMENTS.keys()),
         "synth_presets": sorted(SYNTH_PRESETS.keys()),
         "drum_voices": DRUM_VOICES,
-        "drum_kits": ["modern", "808", "909", "lofi", "acoustic", "cinematic"],
+        "drum_kits": ["modern", "808", "909", "lofi", "acoustic", "cinematic", "breakbeat"],
         "sfx_archetypes": SFX_ARCHETYPES,
         "sfx_layer_kinds": [
             "sub_drop", "noise_burst", "tonal_sweep", "metallic_ring",
@@ -148,7 +148,7 @@ def cmd_presets(_args: argparse.Namespace) -> None:
         ],
         "fx_units": [
             "highpass", "lowpass", "peak_eq", "low_shelf", "high_shelf",
-            "compressor", "limiter", "reverb", "convolution_reverb",
+            "compressor", "ott", "limiter", "reverb", "convolution_reverb",
             "delay", "ping_pong_delay", "chorus", "phaser",
             "saturation", "distortion", "bitcrush", "stereo_width",
             "pitch_shift", "gain", "gate", "tape_stop", "time_rewind", "vst3",
@@ -157,8 +157,8 @@ def cmd_presets(_args: argparse.Namespace) -> None:
     print(json.dumps(catalog, indent=2))
 
 
-def cmd_setup_soundfont(_args: argparse.Namespace) -> None:
-    info = setup_soundfont_and_fluidsynth()
+def cmd_setup_soundfont(args: argparse.Namespace) -> None:
+    info = setup_soundfont_and_fluidsynth(hq=bool(getattr(args, "hq", False)))
     print(json.dumps({"ok": True, **info}, indent=2))
 
 
@@ -223,7 +223,8 @@ def main() -> None:
     p_val.add_argument("spec", help="Path to spec file")
     p_val.set_defaults(func=cmd_validate)
 
-    p_sf = sub.add_parser("setup-soundfont", help="Download FluidSynth C++ binary and GeneralUser GS studio SoundFont")
+    p_sf = sub.add_parser("setup-soundfont", help="Download FluidSynth C++ binary and GeneralUser GS (or --hq MuseScore General) SoundFont")
+    p_sf.add_argument("--hq", action="store_true", help="Download higher-detail MuseScore_General.sf3 library (~40 MB)")
     p_sf.set_defaults(func=cmd_setup_soundfont)
 
     args = parser.parse_args()

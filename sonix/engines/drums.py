@@ -40,6 +40,40 @@ def _metallic_cluster(t: np.ndarray, base_hz: float = 320.0) -> np.ndarray:
     return sig / len(ratios)
 
 
+_ACOUSTIC_HIT_CACHE: Dict[tuple, np.ndarray] = {}
+
+
+def _render_soundfont_drum_oneshot(voice: str, sr: int, kit: str) -> np.ndarray | None:
+    """Render and cache a real multi-sampled acoustic drum hit via FluidSynth (if installed)."""
+    key = (voice, sr, kit)
+    if key in _ACOUSTIC_HIT_CACHE:
+        return _ACOUSTIC_HIT_CACHE[key].copy()
+    try:
+        from .soundfont import find_fluidsynth, find_default_soundfont, render_soundfont_track
+        from ..schema import InstrumentSpec, NoteEvent, TrackSpec
+    except Exception:
+        return None
+    if not (find_fluidsynth() and find_default_soundfont()):
+        return None
+    sf_preset = "drum_jazz" if kit == "breakbeat" else "drum_room"
+    tr = TrackSpec(
+        name="_oneshot",
+        instrument=InstrumentSpec(engine="soundfont", preset=sf_preset),
+        notes=[NoteEvent(beat=0.0, duration=1.5, pitch=voice, velocity=1.0)],
+    )
+    dur_s = 1.6 if voice in ("crash", "ride") else 0.75
+    audio = render_soundfont_track(tr, int(dur_s * sr), sr, 120.0, np.random.default_rng(0))
+    peak = float(np.max(np.abs(audio)))
+    if peak < 1e-5:
+        return None
+    audio = (audio / peak * 0.92).astype(np.float32)
+    if kit == "breakbeat":
+        # Warm vintage sampler tape crunch
+        audio = (np.tanh(audio * 1.8) / np.tanh(1.8)).astype(np.float32)
+    _ACOUSTIC_HIT_CACHE[key] = audio
+    return audio.copy()
+
+
 def render_drum_hit(
     voice: str,
     velocity: float,
@@ -55,6 +89,12 @@ def render_drum_hit(
     p = dict(params or {})
     v = voice.lower().strip()
     vel = float(np.clip(velocity, 0.05, 1.0))
+
+    # Real multi-sampled acoustic/breakbeat kits backed by cached FluidSynth one-shots
+    if kit in ("breakbeat", "acoustic") and v not in ("808", "cinematic_boom"):
+        real_hit = _render_soundfont_drum_oneshot(v, sr, kit)
+        if real_hit is not None:
+            return (real_hit * vel).astype(np.float32)
 
     if v in ("kick", "bd"):
         dur = float(p.get("decay", 0.42 if kit != "lofi" else 0.32))

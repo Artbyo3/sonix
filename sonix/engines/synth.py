@@ -72,6 +72,41 @@ def _polyblep(phase: np.ndarray, dt: float | np.ndarray) -> np.ndarray:
     return blep
 
 
+def _wavetable_osc(phase: np.ndarray, morph: np.ndarray, style: str = "neuro") -> np.ndarray:
+    """Fast vectorized morphing wavetable oscillator (harmonic bank crossfade)."""
+    two_pi_p = np.float32(2.0 * np.pi) * phase
+    m = np.clip(morph, np.float32(0.0), np.float32(1.0))
+    s = style.lower()
+    if s == "vocal":
+        # Morphs from warm fundamental + 3rd formant -> bright vowel formant cluster
+        a = np.sin(two_pi_p) + np.float32(0.45) * np.sin(np.float32(3.0) * two_pi_p) + np.float32(0.25) * np.sin(np.float32(5.0) * two_pi_p)
+        b = np.sin(two_pi_p) + np.float32(0.5) * np.sin(np.float32(4.0) * two_pi_p) + np.float32(0.45) * np.sin(np.float32(7.0) * two_pi_p) + np.float32(0.3) * np.sin(np.float32(9.0) * two_pi_p)
+    elif s == "metallic":
+        a = np.sin(two_pi_p) + np.float32(0.5) * np.sin(np.float32(2.0) * two_pi_p)
+        b = np.sin(two_pi_p) + np.float32(0.55) * np.sin(np.float32(3.0) * two_pi_p) + np.float32(0.4) * np.sin(np.float32(6.0) * two_pi_p) + np.float32(0.35) * np.sin(np.float32(11.0) * two_pi_p)
+    elif s == "glass":
+        a = np.sin(two_pi_p) + np.float32(0.3) * np.sin(np.float32(2.0) * two_pi_p)
+        b = np.sin(two_pi_p) + np.float32(0.4) * np.sin(np.float32(5.0) * two_pi_p) + np.float32(0.35) * np.sin(np.float32(8.0) * two_pi_p)
+    else:  # "neuro": gritty harmonic fold -> aggressive odd/even growl
+        a = np.float32(2.0) * phase - np.float32(1.0)
+        b = np.tanh(np.float32(2.6) * (np.sin(two_pi_p) + np.float32(0.55) * np.sin(np.float32(2.0) * two_pi_p) + np.float32(0.45) * np.sin(np.float32(5.0) * two_pi_p)))
+    out = (np.float32(1.0) - m) * a + m * b
+    return (out * np.float32(0.55)).astype(np.float32)
+
+
+def _lfo_wave(t32: np.ndarray, rate_hz: float, shape: str = "sine") -> np.ndarray:
+    """Generate bipolar [-1, 1] LFO wave."""
+    ph = (t32 * np.float32(rate_hz)) % np.float32(1.0)
+    sh = shape.lower()
+    if sh == "tri":
+        return np.float32(4.0) * np.abs(ph - np.float32(0.5)) - np.float32(1.0)
+    if sh == "saw":
+        return np.float32(2.0) * ph - np.float32(1.0)
+    if sh == "square":
+        return np.where(ph < np.float32(0.5), np.float32(1.0), np.float32(-1.0))
+    return np.sin(np.float32(2.0 * np.pi) * ph)
+
+
 def _oscillator(wave: str, phase: np.ndarray, dt: float | np.ndarray, pulse_width: float = 0.5) -> np.ndarray:
     """Anti-aliased oscillator (phase in [0, 1))."""
     if wave == "sine":
@@ -182,10 +217,29 @@ def _synth_subtractive(
     vibrato_hz = float(p.get("vibrato_hz", 0.0))
     vibrato_cents = float(p.get("vibrato_cents", 0.0))
 
-    # Pitch bend + vibrato computed ONCE outside the unison loop (8-12x faster!)
+    # Pitch bend + vibrato + tempo-synced LFO computed ONCE outside the unison loop
     t32 = np.arange(n, dtype=np.float32) / np.float32(sr)
+    bpm_val = float(p.get("_bpm", 120.0))
+    lfo_rate_hz = float(p.get("lfo_rate_hz", 0.0))
+    if "lfo_beats" in p and float(p["lfo_beats"]) > 0:
+        lfo_rate_hz = (bpm_val / 60.0) / float(p["lfo_beats"])
+    lfo_shape = str(p.get("lfo_shape", "sine"))
+    lfo_cutoff_hz = float(p.get("lfo_cutoff_hz", 0.0))
+    lfo_amp = float(p.get("lfo_amp", 0.0))
+    lfo_pitch_cents = float(p.get("lfo_pitch_cents", 0.0))
+    lfo_sig = _lfo_wave(t32, lfo_rate_hz, lfo_shape) if lfo_rate_hz > 1e-4 else None
+    wt_style = str(p.get("wt_style", "neuro"))
+    wt_morph_base = float(p.get("wt_morph", 0.5))
+    if wave == "wavetable":
+        wt_morph_curve = np.clip(
+            np.float32(wt_morph_base) + (np.float32(0.45) * lfo_sig if lfo_sig is not None else np.float32(0.35) * env),
+            np.float32(0.0), np.float32(1.0),
+        )
+    else:
+        wt_morph_curve = None
+
     bend = float(p.get("pitch_bend_semitones", 0.0))
-    has_mod = (abs(bend) > 1e-4) or (vibrato_hz > 0 and vibrato_cents > 0)
+    has_mod = (abs(bend) > 1e-4) or (vibrato_hz > 0 and vibrato_cents > 0) or (lfo_sig is not None and abs(lfo_pitch_cents) > 1e-3)
 
     if has_mod:
         semi_curve = np.zeros(n, dtype=np.float32)
@@ -194,6 +248,8 @@ def _synth_subtractive(
         if vibrato_hz > 0 and vibrato_cents > 0:
             vib_fade = np.minimum(np.float32(1.0), t32 / np.float32(0.35))
             semi_curve += np.float32(vibrato_cents / 100.0) * vib_fade * np.sin(np.float32(2.0 * np.pi * vibrato_hz) * t32)
+        if lfo_sig is not None and abs(lfo_pitch_cents) > 1e-3:
+            semi_curve += np.float32(lfo_pitch_cents / 100.0) * lfo_sig
         base_dt = (np.float32(freq / sr) * np.exp2(semi_curve * np.float32(1.0 / 12.0))).astype(np.float32)
         base_phase = np.cumsum(base_dt, dtype=np.float64)
     else:
@@ -221,7 +277,10 @@ def _synth_subtractive(
 
         phase = (base_phase * det_ratio + drift_ph + np.float32(rng.random())) % np.float32(1.0)
         dt_v = (base_dt * det_ratio) if has_mod else float(freq * float(det_ratio) / sr)
-        sig = _oscillator(wave, phase, dt_v, pw)
+        if wave == "wavetable":
+            sig = _wavetable_osc(phase, wt_morph_curve, style=wt_style)
+        else:
+            sig = _oscillator(wave, phase, dt_v, pw)
 
         if wave2:
             ph2 = (base_phase * (det_ratio * w2_ratio) + drift_ph * w2_ratio + np.float32(rng.random())) % np.float32(1.0)
@@ -256,6 +315,8 @@ def _synth_subtractive(
     f_env = _adsr_envelope(n, sr, f_att, f_dec, f_sus, f_rel, hold_n)[:n]
     keytrack = float(p.get("keytrack", 0.35))
     cutoff_curve = base_cut * ((freq / 261.63) ** keytrack) + env_amt * f_env
+    if lfo_sig is not None and abs(lfo_cutoff_hz) > 1.0:
+        cutoff_curve = np.clip(cutoff_curve + lfo_cutoff_hz * lfo_sig, 45.0, sr * 0.45)
 
     stereo = _dynamic_lowpass(
         stereo,
@@ -265,7 +326,11 @@ def _synth_subtractive(
         drive=float(p.get("drive", 1.15)),
     )
 
-    stereo *= (env * (0.25 + 0.75 * vel))[None, :]
+    amp_env = env * (0.25 + 0.75 * vel)
+    if lfo_sig is not None and lfo_amp > 1e-3:
+        mod_amp = 1.0 - float(np.clip(lfo_amp, 0.0, 1.0)) * (0.5 * (1.0 - lfo_sig))
+        amp_env = amp_env * mod_amp
+    stereo *= amp_env[None, :]
     return stereo
 
 
@@ -576,6 +641,20 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
         "unison": 2, "detune_cents": 4.0, "noise_mix": 0.07, "vibrato_hz": 5.4, "vibrato_cents": 14.0,
         "attack": 0.06, "decay": 0.2, "sustain": 0.85, "release": 0.3,
         "cutoff_hz": 2800.0, "filter_env_hz": 800.0, "resonance": 0.15, "drive": 1.05,
+    },
+    "neuro_wobble": {
+        "mode": "subtractive", "wave": "wavetable", "wt_style": "neuro", "wt_morph": 0.5,
+        "unison": 5, "detune_cents": 22.0, "stereo_spread": 0.75, "sub_mix": 0.45,
+        "lfo_beats": 0.5, "lfo_shape": "sine", "lfo_cutoff_hz": 1800.0,
+        "attack": 0.01, "decay": 0.2, "sustain": 0.9, "release": 0.2,
+        "cutoff_hz": 650.0, "filter_env_hz": 1200.0, "resonance": 0.42, "drive": 1.65,
+    },
+    "wavetable_pad": {
+        "mode": "subtractive", "wave": "wavetable", "wt_style": "vocal", "wt_morph": 0.45,
+        "unison": 5, "detune_cents": 14.0, "stereo_spread": 0.9, "sub_mix": 0.12,
+        "lfo_beats": 4.0, "lfo_shape": "sine", "lfo_cutoff_hz": 600.0,
+        "attack": 0.35, "decay": 0.5, "sustain": 0.85, "release": 1.1,
+        "cutoff_hz": 1400.0, "filter_env_hz": 900.0, "resonance": 0.22, "drive": 1.15,
     },
 }
 

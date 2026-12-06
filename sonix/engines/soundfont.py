@@ -21,6 +21,9 @@ SONIX_HOME = Path.home() / ".sonix"
 DEFAULT_SOUNDFONT_URL = (
     "https://github.com/JustEnoughLinuxOS/generaluser-gs/raw/main/GeneralUser%20GS%20v1.471.sf2"
 )
+HQ_SOUNDFONT_URL = (
+    "https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3"
+)
 
 # Friendly instrument name -> (bank, program, is_drum_channel)
 SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
@@ -136,10 +139,13 @@ def find_fluidsynth() -> Optional[Path]:
 
 
 def find_default_soundfont() -> Optional[Path]:
-    """Locate an installed .sf2/.sf3 SoundFont in ~/.sonix/soundfonts."""
+    """Locate an installed .sf2/.sf3 SoundFont in ~/.sonix/soundfonts (prefers HQ MuseScore_General if present)."""
     sf_dir = SONIX_HOME / "soundfonts"
     if not sf_dir.exists():
         return None
+    hq = sf_dir / "MuseScore_General.sf3"
+    if hq.exists():
+        return hq
     for ext in ("*.sf2", "*.sf3"):
         found = sorted(sf_dir.glob(ext))
         if found:
@@ -147,8 +153,8 @@ def find_default_soundfont() -> Optional[Path]:
     return None
 
 
-def setup_soundfont_and_fluidsynth() -> Dict[str, str]:
-    """Download FluidSynth (Windows x64 if missing) and GeneralUser GS SoundFont into ~/.sonix."""
+def setup_soundfont_and_fluidsynth(hq: bool = False) -> Dict[str, str]:
+    """Download FluidSynth (Windows x64 if missing) and GeneralUser GS (or --hq MuseScore General) SoundFont into ~/.sonix."""
     import sys
 
     SONIX_HOME.mkdir(parents=True, exist_ok=True)
@@ -172,9 +178,14 @@ def setup_soundfont_and_fluidsynth() -> Dict[str, str]:
         zip_path.unlink()
         exe = find_fluidsynth()
 
-    sf_path = sf_dir / "GeneralUser_GS.sf2"
-    if not sf_path.exists():
-        urllib.request.urlretrieve(DEFAULT_SOUNDFONT_URL, sf_path)
+    if hq:
+        sf_path = sf_dir / "MuseScore_General.sf3"
+        if not sf_path.exists():
+            urllib.request.urlretrieve(HQ_SOUNDFONT_URL, sf_path)
+    else:
+        sf_path = sf_dir / "GeneralUser_GS.sf2"
+        if not sf_path.exists():
+            urllib.request.urlretrieve(DEFAULT_SOUNDFONT_URL, sf_path)
 
     return {
         "fluidsynth": str(exe) if exe else "MISSING (install fluidsynth via apt/brew)",
@@ -188,6 +199,7 @@ def render_soundfont_track(
     sr: int,
     bpm: float,
     rng: np.random.Generator,
+    tempo_map: Optional[List] = None,
 ) -> np.ndarray:
     """Render an entire track through native C++ FluidSynth using real multi-sampled SoundFont instruments."""
     exe = find_fluidsynth()
@@ -315,6 +327,24 @@ def render_soundfont_track(
                     tick = max(0, int(round(b * tpb)))
                     events.append((tick, 0, mido.Message("control_change", channel=channel, control=cc_num, value=val, time=0)))
                     last_cc = val
+
+    # 4. MIDI tempo map meta-messages (ritardando / accelerando / BPM switches)
+    if tempo_map:
+        pts = sorted(tempo_map, key=lambda pt: pt.beat)
+        xs = np.array([float(pt.beat) for pt in pts], dtype=np.float64)
+        ys = np.array([max(20.0, min(300.0, float(pt.value))) for pt in pts], dtype=np.float64)
+        start_b, end_b = float(xs[0]), float(xs[-1])
+        step_b = 0.5
+        n_steps = max(1, int(np.ceil((end_b - start_b) / step_b)) + 1)
+        last_tempo = -1
+        for k in range(n_steps):
+            b = min(end_b, start_b + k * step_b)
+            cur_bpm = float(np.interp(b, xs, ys))
+            midi_tempo = mido.bpm2tempo(cur_bpm)
+            if abs(midi_tempo - last_tempo) > 500:
+                tick = max(0, int(round(b * tpb)))
+                events.append((tick, -1, mido.MetaMessage("set_tempo", tempo=midi_tempo, time=0)))
+                last_tempo = midi_tempo
 
     if not events:
         return np.zeros((2, total_samples), dtype=np.float32)

@@ -192,3 +192,40 @@ def humanize_timing_and_velocity(
         new_vel = float(np.clip(velocity + rng.normal(0.0, velocity_jitter), 0.05, 1.0))
 
     return new_start, new_vel
+
+
+def bpm_at_beat(beat: float, default_bpm: float, tempo_map: Optional[List] = None) -> float:
+    """Evaluate instantaneous BPM at a beat position given an optional tempo_map."""
+    if not tempo_map:
+        return float(default_bpm)
+    pts = sorted(tempo_map, key=lambda pt: pt.beat)
+    xs = [float(pt.beat) for pt in pts]
+    ys = [max(20.0, min(300.0, float(pt.value))) for pt in pts]
+    return float(np.interp(float(beat), xs, ys))
+
+
+def beat_to_sec(beat: float, default_bpm: float, tempo_map: Optional[List] = None) -> float:
+    """Convert a beat position to wall-clock seconds using exact piecewise-linear tempo_map integration."""
+    b = float(beat)
+    if not tempo_map or b <= 0.0:
+        return max(0.0, b * (60.0 / float(default_bpm)))
+
+    pts = sorted(tempo_map, key=lambda pt: pt.beat)
+    xs = [float(pt.beat) for pt in pts]
+    ys = [max(20.0, min(300.0, float(pt.value))) for pt in pts]
+
+    # Integrate 60 / bpm(u) from u=0 to u=b over piecewise-linear segments
+    knots = [0.0] + [x for x in xs if 0.0 < x < b] + [b]
+    total_sec = 0.0
+    for b0, b1 in zip(knots[:-1], knots[1:]):
+        db = b1 - b0
+        if db <= 1e-12:
+            continue
+        v0 = float(np.interp(b0, xs, ys))
+        v1 = float(np.interp(b1, xs, ys))
+        if abs(v1 - v0) < 1e-4:
+            total_sec += db * (60.0 / v0)
+        else:
+            # Exact integral of 60 / (v0 + (v1-v0)*u) du over [0, db]
+            total_sec += 60.0 * db * float(np.log(v1 / v0)) / (v1 - v0)
+    return total_sec

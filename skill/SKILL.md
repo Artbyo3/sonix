@@ -9,14 +9,14 @@ description: >-
   falling back to basic Web Audio API oscillators.
 ---
 
-# Sonix — Agent-First Universal Studio Audio Engine (v0.4.0)
+# Sonix — Agent-First Universal Studio Audio Engine (v0.5.0)
 
 Never fall back to thin, synthetic Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
 
 ## Quick Command Reference
 
 ```powershell
-# One-time setup: download FluidSynth C++ binary + GeneralUser GS studio SoundFont
+# One-time setup: download FluidSynth C++ binary + GeneralUser GS (add --hq for MuseScore General HQ library)
 sonix setup-soundfont
 
 # Inspect all available SoundFont instruments, synth presets, drum voices, SFX archetypes, and FX units
@@ -47,13 +47,14 @@ sonix midi-import song.mid -o song.yaml
 - **`engine: synth` / `engine: drums`**: Electronic/analog synthesis (Reese bass, Acid 303, supersaw leads, 808/909/lofi drums).
 - **`engine: sfx`**: Layered risers, impacts, explosions, glitches, and Foley.
 
-## New in v0.4.0
+## Key Capabilities (v0.5.0)
 
-1. **Native Audio-Clip Timeline (`track.clips`)**: Place vocal chops or loops directly in YAML with `trim_silence`, `normalize_rms_db`, `fade_ms`, `reverse`, and `time_rewind`—no external Python pre-stitching needed.
-2. **Per-Note `reverse`, `slice_index`, `stutter`, `params`**: Chop, reverse, pitch, and stutter breakbeats or synths per note on a single track.
-3. **Beat-Synced `time_rewind` & `tape_stop` Triggers**: Pass `triggers: [{beat: 92.0, duration_beats: 4.0}]` on any track, bus, or master FX rack.
-4. **Orchestral CC11 Expression Swells**: Add `automation: [{param: expression, points: [{beat: 0, value: 0.4}, {beat: 8, value: 1.0}]}]` on `soundfont` tracks.
-5. **Per-Track Stem Caching (`--cache`) & One-Shot Player (`--player out.html`)**: Content-hashes each track so mix tweaks re-render in seconds, and `--player` builds a ready-to-embed Blob-URL waveform player in the same CLI call (no extra ffmpeg or HTML boilerplate turns).
+1. **Reusable Phrases (`project.phrases` + `track.phrase_refs`)**: Define melodic/chord motifs once and place them across tracks with `repeat`, `length_beats`, `transpose`, and `velocity_scale`—cutting YAML size and authoring time in half.
+2. **Tempo Automation (`project.tempo_map`)**: Smooth *ritardando*, *accelerando*, or mid-song BPM switches (`[{beat: 0, value: 96}, {beat: 60, value: 96}, {beat: 72, value: 68}]`) across synth, sampler, drums, and FluidSynth MIDI.
+3. **Modern Electronic Sound Design**: Tempo-synced LFO modulation (`lfo_beats`, `lfo_cutoff_hz`, `lfo_amp`, `lfo_pitch_cents`), morphing wavetable oscillator (`wave: wavetable`, presets `neuro_wobble`, `wavetable_pad`), 3-band multiband **`ott`** compressor FX, and acoustic-backed `drums` (`preset: breakbeat` / `acoustic`).
+4. **Native Audio-Clip Timeline (`track.clips`)**: Place vocal chops or loops directly in YAML with `trim_silence`, `normalize_rms_db`, `fade_ms`, `reverse`, and `time_rewind`.
+5. **Per-Note `reverse`, `slice_index`, `stutter`, `params` & Beat-Synced `time_rewind`/`tape_stop` Triggers**: Full breakbeat chopping and varispeed transitions on any track, bus, or master.
+6. **Orchestral CC11 Expression Swells, `--cache` Stem Caching, & One-Shot `--player out.html`**: Fast ~4–6s prompt-to-finish workflow across all genres.
 
 ## Agent Workflow (Render -> Listen -> Analyze -> Iterate)
 

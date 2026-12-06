@@ -11,8 +11,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import soundfile as sf
 
-from ..schema import AudioClipSpec, MusicProjectSpec, TrackSpec, SfxAssetSpec
-from ..theory import humanize_timing_and_velocity, note_to_midi, parse_pitch_spec
+from ..schema import AudioClipSpec, MusicProjectSpec, NoteEvent, TrackSpec, SfxAssetSpec
+from ..theory import beat_to_sec, bpm_at_beat, humanize_timing_and_velocity, note_to_midi, parse_pitch_spec
 from ..engines.synth import render_synth_note, _dynamic_lowpass
 from ..engines.drums import render_drum_hit
 from ..engines.sampler import load_audio_stereo, render_sampler_note, _pitch_shift_resample
@@ -65,11 +65,44 @@ def _apply_automation(audio: np.ndarray, sr: int, bpm: float, track: TrackSpec) 
     return cur
 
 
+def _expand_track_phrases(track: TrackSpec, phrases: Dict[str, List[NoteEvent]]) -> TrackSpec:
+    """Expand track.phrase_refs into concrete NoteEvents (with beat offset, transpose, and velocity scaling)."""
+    if not track.phrase_refs or not phrases:
+        return track
+    extra: List[NoteEvent] = []
+    for ref in track.phrase_refs:
+        src_notes = phrases.get(ref.phrase)
+        if not src_notes:
+            raise ValueError(f"Track {track.name!r} references unknown phrase {ref.phrase!r}")
+        p_len = ref.length_beats
+        if p_len is None:
+            p_len = max((n.beat + n.duration for n in src_notes), default=4.0)
+        for rep in range(max(1, ref.repeat)):
+            offset = ref.beat + rep * p_len
+            for n in src_notes:
+                pitch = n.pitch
+                if ref.transpose != 0:
+                    if isinstance(pitch, str) and not pitch.isdigit():
+                        from ..theory import parse_chord
+                        mids = parse_chord(pitch, default_octave=n.octave, inversion=n.inversion, spread=n.spread)
+                        pitch = [m + ref.transpose for m in mids]
+                    else:
+                        mids = parse_pitch_spec(pitch, default_octave=n.octave)
+                        pitch = [m + ref.transpose for m in mids] if len(mids) > 1 else (mids[0] + ref.transpose)
+                extra.append(n.model_copy(update={
+                    "beat": n.beat + offset,
+                    "pitch": pitch,
+                    "velocity": float(np.clip(n.velocity * ref.velocity_scale, 0.01, 1.0)),
+                }))
+    return track.model_copy(update={"notes": list(track.notes) + extra, "phrase_refs": []})
+
+
 def _estimate_duration_beats(project: MusicProjectSpec) -> float:
     if project.duration_beats is not None and project.duration_beats > 0:
         return float(project.duration_beats)
     max_beat = 4.0
-    for tr in project.tracks:
+    for raw_tr in project.tracks:
+        tr = _expand_track_phrases(raw_tr, project.phrases)
         for ev in tr.notes:
             max_beat = max(max_beat, ev.beat + ev.duration)
         for pat in tr.patterns:
@@ -155,19 +188,20 @@ def _render_track_dry(
     sr: int,
     bpm: float,
     rng: np.random.Generator,
+    tempo_map: Optional[List] = None,
 ) -> np.ndarray:
     """Render all notes, patterns, and audio clips for a single track into a stereo (2, total_samples) buffer."""
     inst = track.instrument
-    sec_per_beat = 60.0 / bpm
     if inst.engine == "soundfont":
-        buf = render_soundfont_track(track, total_samples, sr, bpm, rng)
+        buf = render_soundfont_track(track, total_samples, sr, bpm, rng, tempo_map=tempo_map)
     else:
         buf = np.zeros((2, total_samples), dtype=np.float32)
 
     # 0. Render timeline audio clips (vocals, loops, foley, rewind ghosts)
     for cl in track.clips:
-        clip_audio = _render_clip_audio(cl, sr, bpm)
-        pos = int(round(cl.beat * sec_per_beat * sr))
+        clip_bpm = bpm_at_beat(cl.beat, bpm, tempo_map)
+        clip_audio = _render_clip_audio(cl, sr, clip_bpm)
+        pos = int(round(beat_to_sec(cl.beat, bpm, tempo_map) * sr))
         if 0 <= pos < total_samples:
             end = min(total_samples, pos + clip_audio.shape[1])
             buf[:, pos:end] += clip_audio[:, :end - pos]
@@ -185,14 +219,15 @@ def _render_track_dry(
                     continue
                 beat_pos = rep_offset + idx * step_beats
                 base_vel = _STEP_VEL[ch]
+                cur_bpm = bpm_at_beat(beat_pos, bpm, tempo_map)
                 start_s, vel = humanize_timing_and_velocity(
-                    beat_pos * sec_per_beat,
+                    beat_to_sec(beat_pos, bpm, tempo_map),
                     base_vel,
                     timing_jitter_ms=track.humanize_ms,
                     velocity_jitter=track.humanize_velocity,
                     swing=track.swing,
                     beat_pos=beat_pos,
-                    bpm=bpm,
+                    bpm=cur_bpm,
                     rng=rng,
                 )
                 hit_params = dict(inst.params)
@@ -202,7 +237,7 @@ def _render_track_dry(
                     midi = note_to_midi(pat.pitch) if pat.pitch is not None else note_to_midi(inst.root_note)
                     hit_params.setdefault("one_shot", True)
                     hit_params.setdefault("unpitched", pat.pitch is None)
-                    clip = render_sampler_note(inst.sample_map[pat.drum], midi, inst.root_note, step_beats * sec_per_beat, vel, sr, hit_params, rng)
+                    clip = render_sampler_note(inst.sample_map[pat.drum], midi, inst.root_note, step_beats * (60.0 / cur_bpm), vel, sr, hit_params, rng)
                 else:
                     midi = note_to_midi(pat.pitch) if pat.pitch is not None else None
                     clip = render_drum_hit(pat.drum, vel, sr, kit=inst.preset, midi_note=midi, params=hit_params, rng=rng)
@@ -214,17 +249,20 @@ def _render_track_dry(
 
     # 2. Render note/chord/SFX events
     for ev in track.notes:
+        cur_bpm = bpm_at_beat(ev.beat, bpm, tempo_map)
+        start_s_raw = beat_to_sec(ev.beat, bpm, tempo_map)
+        end_s_raw = beat_to_sec(ev.beat + ev.duration, bpm, tempo_map)
         start_s, vel = humanize_timing_and_velocity(
-            ev.beat * sec_per_beat,
+            start_s_raw,
             ev.velocity,
             timing_jitter_ms=track.humanize_ms,
             velocity_jitter=track.humanize_velocity,
             swing=track.swing,
             beat_pos=ev.beat,
-            bpm=bpm,
+            bpm=cur_bpm,
             rng=rng,
         )
-        dur_s = max(0.02, ev.duration * sec_per_beat)
+        dur_s = max(0.02, end_s_raw - start_s_raw)
 
         if inst.engine == "drums":
             drum_name = str(ev.pitch) if not isinstance(ev.pitch, list) else str(ev.pitch[0])
@@ -294,6 +332,7 @@ def _render_track_dry(
                         raise ValueError(f"Sampler track {track.name!r} missing sample_path or sample_map entry.")
                     clip = render_sampler_note(sample_path, midi_note, inst.root_note, sub_dur, vel, sr, note_params, rng)
                 else:
+                    note_params["_bpm"] = cur_bpm
                     clip = render_synth_note(midi_note, sub_dur, vel, sr, preset=inst.preset, params=note_params, rng=rng)
 
                 pos = int((start_s + st_i * sub_dur + strum_offset_s) * sr)
@@ -339,13 +378,18 @@ def render_project(
     """Render a full MusicProjectSpec into (master_stereo, {track_name: stem_stereo})."""
     sr = project.sample_rate
     bpm = project.bpm
+    tempo_map = project.tempo_map or None
     dur_beats = _estimate_duration_beats(project)
-    total_sec = dur_beats * (60.0 / bpm) + project.tail_seconds
+    total_sec = beat_to_sec(dur_beats, bpm, tempo_map) + project.tail_seconds
     total_samples = int(np.ceil(total_sec * sr))
     rng = np.random.default_rng(project.seed)
 
     any_solo = any(t.solo for t in project.tracks)
-    active_tracks = [t for t in project.tracks if (t.solo if any_solo else not t.mute)]
+    active_tracks = [
+        _expand_track_phrases(t, project.phrases)
+        for t in project.tracks
+        if (t.solo if any_solo else not t.mute)
+    ]
 
     cache_path = Path(cache_dir) if cache_dir else None
     if cache_path:
@@ -365,7 +409,7 @@ def render_project(
                     return tr.name, cached
 
         tr_rng = np.random.default_rng(tr_seed)
-        dry = _render_track_dry(tr, total_samples, sr, bpm, tr_rng)
+        dry = _render_track_dry(tr, total_samples, sr, bpm, tr_rng, tempo_map=tempo_map)
         wet = apply_fx_chain(dry, sr, tr.fx, bpm=bpm)
         wet = _apply_automation(wet, sr, bpm, tr)
         if cache_file is not None:

@@ -106,12 +106,23 @@ class InstrumentSpec(BaseModel):
     plugin_path: Optional[str] = None
 
 
+class PhrasePlacement(BaseModel):
+    """Place a reusable melodic/chord phrase from project.phrases on a track timeline."""
+    phrase: str = Field(..., description="Key in project.phrases")
+    beat: float = Field(0.0, ge=0.0, description="Start beat")
+    repeat: int = Field(1, ge=1, description="Number of consecutive repetitions")
+    length_beats: Optional[float] = Field(None, gt=0.0, description="Step between repeats (defaults to phrase length)")
+    transpose: int = Field(0, description="Semitone transposition applied to phrase notes")
+    velocity_scale: float = Field(1.0, gt=0.0, le=2.0)
+
+
 class TrackSpec(BaseModel):
-    """A single DAW track with instrument, notes/patterns, FX rack, sends, and automation."""
+    """A single DAW track with instrument, notes/patterns/phrases/clips, FX rack, sends, and automation."""
     name: str
     instrument: InstrumentSpec = Field(default_factory=InstrumentSpec)
     notes: List[NoteEvent] = Field(default_factory=list)
     patterns: List[PatternStepSpec] = Field(default_factory=list)
+    phrase_refs: List[PhrasePlacement] = Field(default_factory=list, description="Reusable phrase placements from project.phrases")
     clips: List[AudioClipSpec] = Field(default_factory=list, description="Timeline audio clips (vocals, loops, foley)")
     volume_db: float = 0.0
     pan: float = Field(0.0, ge=-1.0, le=1.0)
@@ -147,10 +158,12 @@ class MusicProjectSpec(BaseModel):
     """Complete agent-first multi-track DAW project specification."""
     name: str = "untitled_track"
     bpm: float = Field(120.0, gt=20.0, lt=300.0)
+    tempo_map: List[AutomationPoint] = Field(default_factory=list, description="Optional BPM automation curve [{beat, value}] for ritardando/accelerando/BPM switches")
     sample_rate: int = 48000
     duration_beats: Optional[float] = None
     tail_seconds: float = 3.0
     seed: int = 42
+    phrases: Dict[str, List[NoteEvent]] = Field(default_factory=dict, description="Reusable note/chord phrases referenced by tracks via phrase_refs")
     tracks: List[TrackSpec] = Field(default_factory=list)
     buses: List[SendBusSpec] = Field(default_factory=list)
     master: MasterSpec = Field(default_factory=MasterSpec)
