@@ -1,0 +1,386 @@
+name: are_you_human_breakcore
+bpm: 180
+sample_rate: 48000
+duration_beats: 48
+tail_seconds: 2.5
+seed: 2049
+
+buses:
+  - name: cyber_hall
+    volume_db: -3.5
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 260 }
+      - type: convolution_reverb
+        params: { style: hall, decay_sec: 3.4, damping: 0.35, mix: 1.0 }
+      - type: stereo_width
+        params: { width: 1.25 }
+  - name: vox_delay
+    volume_db: -5.0
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 320 }
+      - type: ping_pong_delay
+        params: { beats: 0.75, feedback: 0.48, mix: 1.0, damping_hz: 4400 }
+
+tracks:
+  # 1. Clean + haunted full vocal phrase ("Are you human?") in intro & breakdown
+  - name: vocal_lead
+    instrument:
+      engine: sampler
+      sample_path: "C:/Users/jorge/.gemini/antigravity/scratch/sonix/renders/are_you_human_norm.wav"
+      root_note: "C4"
+      params:
+        start_sec: 0.35
+        end_sec: 1.22
+        one_shot: true
+        attack: 0.005
+    volume_db: 1.5
+    notes:
+      # Intro statement right before drop
+      - { beat: 2.0,  duration: 3.0, pitch: "C4", velocity: 0.95 }
+      # Breakdown haunted lower-pitched repeat
+      - { beat: 25.0, duration: 3.0, pitch: "A3", velocity: 0.92 }
+      # Final outro whisper echo
+      - { beat: 45.0, duration: 3.0, pitch: "C4", velocity: 0.85 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 180 }
+      - type: peak_eq
+        params: { freq_hz: 3200, gain_db: 3.5, q: 1.1 }
+      - type: compressor
+        params: { threshold_db: -16, ratio: 4.5, attack_ms: 5, release_ms: 80 }
+      - type: chorus
+        params: { rate_hz: 0.8, depth: 0.18, mix: 0.22 }
+    sends:
+      cyber_hall: -5.0
+      vox_delay: -4.5
+
+  # 2. Reverse vocal swell leading into Drop 1 (beat 5.5 -> 8.0) and Drop 2 (beat 29.5 -> 32.0)
+  - name: vocal_reverse_swell
+    instrument:
+      engine: sampler
+      sample_path: "C:/Users/jorge/.gemini/antigravity/scratch/sonix/renders/are_you_human_norm.wav"
+      root_note: "C4"
+      params:
+        start_sec: 0.35
+        end_sec: 1.22
+        reverse: true
+        one_shot: true
+    volume_db: -2.5
+    notes:
+      - { beat: 5.5,  duration: 2.5, pitch: "C4", velocity: 0.85 }
+      - { beat: 29.5, duration: 2.5, pitch: "Eb4", velocity: 0.90 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+    sends:
+      cyber_hall: -3.0
+
+  # 3. Chopped & stuttered vocal slices ("Are you..." and "hu-hu-human?") during drops
+  - name: vocal_stutters
+    instrument:
+      engine: sampler
+      sample_path: "C:/Users/jorge/.gemini/antigravity/scratch/sonix/renders/are_you_human_norm.wav"
+      root_note: "C4"
+      params:
+        start_sec: 0.74
+        end_sec: 1.18
+        attack: 0.002
+        release: 0.04
+    volume_db: -0.5
+    pan: 0.12
+    notes:
+      # Drop 1 stutters ("hu-hu-hu-human?")
+      - { beat: 11.0,  duration: 0.25, pitch: "C4",  velocity: 0.90 }
+      - { beat: 11.25, duration: 0.25, pitch: "C4",  velocity: 0.92 }
+      - { beat: 11.5,  duration: 0.25, pitch: "Eb4", velocity: 0.95 }
+      - { beat: 11.75, duration: 0.25, pitch: "F4",  velocity: 0.95 }
+      - { beat: 12.0,  duration: 1.4,  pitch: "C4",  velocity: 0.98 }
+      - { beat: 19.5,  duration: 0.25, pitch: "G4",  velocity: 0.85 }
+      - { beat: 19.75, duration: 0.25, pitch: "F4",  velocity: 0.88 }
+      - { beat: 20.0,  duration: 1.2,  pitch: "Eb4", velocity: 0.92 }
+      # Drop 2 hyper-stutters
+      - { beat: 35.0,  duration: 0.25, pitch: "C4",  velocity: 0.92 }
+      - { beat: 35.25, duration: 0.25, pitch: "D4",  velocity: 0.92 }
+      - { beat: 35.5,  duration: 0.25, pitch: "Eb4", velocity: 0.95 }
+      - { beat: 35.75, duration: 0.25, pitch: "G4",  velocity: 0.98 }
+      - { beat: 36.0,  duration: 1.4,  pitch: "C4",  velocity: 0.98 }
+      - { beat: 42.5,  duration: 0.25, pitch: "F4",  velocity: 0.90 }
+      - { beat: 42.75, duration: 0.25, pitch: "Eb4", velocity: 0.92 }
+      - { beat: 43.0,  duration: 0.25, pitch: "D4",  velocity: 0.94 }
+      - { beat: 43.25, duration: 0.75, pitch: "C4",  velocity: 0.96 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 260 }
+      - type: bitcrush
+        params: { bit_depth: 9.0 }
+      - type: saturation
+        params: { drive: 0.35, mix: 0.75 }
+    sends:
+      vox_delay: -5.0
+      cyber_hall: -8.0
+
+  # 4. Granular vocal cloud pad synthesized directly from the user's voice!
+  - name: granular_vocal_cloud
+    instrument:
+      engine: sampler
+      sample_path: "C:/Users/jorge/.gemini/antigravity/scratch/sonix/renders/are_you_human_norm.wav"
+      root_note: "C4"
+      params:
+        start_sec: 0.35
+        end_sec: 1.18
+        granular: true
+        grain_ms: 95
+        density: 24
+        pitch_jitter_cents: 18
+        attack: 0.45
+        release: 0.8
+    volume_db: -8.5
+    notes:
+      - { beat: 0.0,  duration: 8.0,  pitch: "C4",  velocity: 0.80 }
+      - { beat: 24.0, duration: 8.0,  pitch: "Eb4", velocity: 0.82 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 320 }
+      - type: lowpass
+        params: { cutoff_hz: 5200 }
+      - type: stereo_width
+        params: { width: 1.3 }
+    sends:
+      cyber_hall: -3.0
+
+  # 5. Savage 180 BPM Amen-style Breakcore Drums + 32nd-note snare ratchets
+  - name: break_drums
+    instrument:
+      engine: drums
+      preset: "909"
+    volume_db: 0.5
+    humanize_ms: 1.8
+    humanize_velocity: 0.05
+    patterns:
+      # Intro snare build (beats 6-8)
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 6.0
+        pattern: "g.g.x.x.xXxXxXXX"
+        params: { tone_hz: 245, decay: 0.12 }
+      # Drop 1 (beats 8-24)
+      - drum: kick
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "X.x.......X..x..X.x.....x.X.....X.x.......X.x...X..x..X.x...X.X."
+      - drum: snare
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "....X..g.g..X..g....X..g.g..X.X.....X..g.X..X..g....X.X..X.gX.X."
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 22.0
+        pattern: "xXxXxX.XxxXXxXXX"
+        params: { tone_hz: 265, decay: 0.11 }
+      - drum: hihat_closed
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "x.x.x.x.x.x.x.x."
+        repeat: 4
+      - drum: hihat_open
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "......o.......o."
+        repeat: 4
+      # Breakdown build (beats 30-32)
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 30.0
+        pattern: "g.x.xXxXxXXXxXXX"
+        params: { tone_hz: 255, decay: 0.12 }
+      # Drop 2 Climax (beats 32-48)
+      - drum: kick
+        steps_per_beat: 4
+        start_beat: 32.0
+        pattern: "X.x...x...X..x..X.x.....x.X.x...X.x...X...X.x...X..x..X.x.X.X.X."
+      - drum: snare
+        steps_per_beat: 4
+        start_beat: 32.0
+        pattern: "....X..g.g..X..g....X..g.X..X.X.....X..g.X..X..g..X.X.X..X.gX.X."
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 38.0
+        pattern: "xXxX.xXX"
+        params: { tone_hz: 280, decay: 0.10 }
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 45.5
+        pattern: "g.x.xXxXxXXXxXXXXXXX"
+        params: { tone_hz: 290, decay: 0.10 }
+      - drum: hihat_closed
+        steps_per_beat: 4
+        start_beat: 32.0
+        pattern: "xoxoxoxoxoxoxoxo"
+        repeat: 4
+      - drum: crash
+        steps_per_beat: 1
+        start_beat: 8.0
+        pattern: "X.......................X..............."
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 38 }
+      - type: saturation
+        params: { drive: 0.58, mix: 0.85 }
+      - type: compressor
+        params: { threshold_db: -15, ratio: 5.0, attack_ms: 4, release_ms: 50 }
+      - type: peak_eq
+        params: { freq_hz: 3400, gain_db: 2.5, q: 1.1 }
+    sends:
+      cyber_hall: -18.0
+
+  # 6. Bitcrushed Glitch Chop Percussion Layer (Breakdown + Drop 2)
+  - name: glitch_chops
+    instrument:
+      engine: drums
+      preset: modern
+    volume_db: -6.0
+    pan: -0.18
+    patterns:
+      - drum: rim
+        steps_per_beat: 8
+        start_beat: 24.0
+        pattern: "x..x..x.X..x.x..x..x..x.X.x.x.X."
+        repeat: 2
+      - drum: clap
+        steps_per_beat: 8
+        start_beat: 32.0
+        pattern: "........X...x.x.........X..x..X."
+        repeat: 4
+      - drum: tom_high
+        steps_per_beat: 8
+        start_beat: 40.0
+        pattern: "x.x.X.x.x.X.X.x."
+    fx:
+      - type: bitcrush
+        params: { bit_depth: 6.0 }
+      - type: highpass
+        params: { cutoff_hz: 340 }
+      - type: distortion
+        params: { drive_db: 11.0 }
+    sends:
+      vox_delay: -9.0
+
+  # 7. Dark Filter-Swept Reese Bass
+  - name: reese_bass
+    instrument:
+      engine: synth
+      preset: reese_bass
+    volume_db: -3.5
+    sidechain:
+      source_track: break_drums
+      threshold_db: -18
+      depth_db: -5.5
+      release_ms: 70
+    notes:
+      - { beat: 8.0,  duration: 7.8, pitch: "F1",  velocity: 0.92 }
+      - { beat: 16.0, duration: 7.8, pitch: "Db1", velocity: 0.94 }
+      - { beat: 32.0, duration: 3.8, pitch: "F1",  velocity: 0.95 }
+      - { beat: 36.0, duration: 3.8, pitch: "Eb1", velocity: 0.94 }
+      - { beat: 40.0, duration: 3.8, pitch: "Db1", velocity: 0.95 }
+      - { beat: 44.0, duration: 3.8, pitch: "Eb1", velocity: 0.96, pitch_bend_semitones: 2.0 }
+    fx:
+      - type: lowpass
+        params: { cutoff_hz: 680 }
+      - type: saturation
+        params: { drive: 0.48, mix: 0.85 }
+    automation:
+      - param: lowpass_hz
+        points:
+          - { beat: 8,  value: 400 }
+          - { beat: 16, value: 880 }
+          - { beat: 23, value: 1500 }
+          - { beat: 32, value: 520 }
+          - { beat: 40, value: 1100 }
+          - { beat: 47, value: 1900 }
+
+  # 8. Squelchy Acid 303 Counter-Line (Drop 1 tail + Drop 2 climax)
+  - name: acid_303
+    instrument:
+      engine: synth
+      preset: acid_303
+    volume_db: -8.0
+    pan: 0.25
+    notes:
+      - { beat: 16.0, duration: 0.5, pitch: "F2",  velocity: 0.82 }
+      - { beat: 17.0, duration: 0.5, pitch: "Ab2", velocity: 0.86 }
+      - { beat: 17.5, duration: 0.5, pitch: "C3",  velocity: 0.90 }
+      - { beat: 18.5, duration: 0.5, pitch: "Bb2", velocity: 0.84 }
+      - { beat: 19.5, duration: 0.5, pitch: "Ab2", velocity: 0.88 }
+      - { beat: 20.5, duration: 0.5, pitch: "G2",  velocity: 0.85 }
+      - { beat: 21.5, duration: 0.5, pitch: "F2",  velocity: 0.90 }
+      - { beat: 32.0, duration: 0.5, pitch: "F2",  velocity: 0.86 }
+      - { beat: 33.0, duration: 0.5, pitch: "Ab2", velocity: 0.88 }
+      - { beat: 33.5, duration: 0.5, pitch: "C3",  velocity: 0.94 }
+      - { beat: 34.5, duration: 0.5, pitch: "Eb3", velocity: 0.92 }
+      - { beat: 36.0, duration: 0.5, pitch: "Eb2", velocity: 0.86 }
+      - { beat: 37.0, duration: 0.5, pitch: "G2",  velocity: 0.88 }
+      - { beat: 38.0, duration: 0.5, pitch: "Bb2", velocity: 0.92 }
+      - { beat: 40.0, duration: 0.5, pitch: "Db2", velocity: 0.88 }
+      - { beat: 41.0, duration: 0.5, pitch: "F2",  velocity: 0.90 }
+      - { beat: 42.0, duration: 0.5, pitch: "Ab2", velocity: 0.95 }
+      - { beat: 44.0, duration: 0.5, pitch: "Eb2", velocity: 0.90 }
+      - { beat: 45.0, duration: 0.5, pitch: "Bb2", velocity: 0.94 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 180 }
+      - type: distortion
+        params: { drive_db: 8.0 }
+    sends:
+      vox_delay: -8.0
+
+  # 9. Ethereal Melancholic Pad
+  - name: dreamy_pad
+    instrument:
+      engine: synth
+      preset: warm_pad
+    volume_db: -8.0
+    sidechain:
+      source_track: break_drums
+      threshold_db: -16
+      depth_db: -4.0
+      release_ms: 85
+    notes:
+      - { beat: 0.0,  duration: 8.0,  pitch: "Fm9",    octave: 4, velocity: 0.72, spread: true }
+      - { beat: 8.0,  duration: 8.0,  pitch: "Fm9",    octave: 4, velocity: 0.78, spread: true }
+      - { beat: 16.0, duration: 8.0,  pitch: "Dbmaj9", octave: 4, velocity: 0.78, spread: true }
+      - { beat: 24.0, duration: 8.0,  pitch: "Ebadd9", octave: 4, velocity: 0.74, spread: true }
+      - { beat: 32.0, duration: 8.0,  pitch: "Fm9",    octave: 4, velocity: 0.82, spread: true }
+      - { beat: 40.0, duration: 8.0,  pitch: "Dbmaj9", octave: 4, velocity: 0.82, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+      - type: chorus
+        params: { rate_hz: 0.65, depth: 0.32, mix: 0.4 }
+      - type: stereo_width
+        params: { width: 1.25 }
+    sends:
+      cyber_hall: -4.5
+
+  # 10. SFX Transitions (Riser into Drop 1, Impact on Drop 1 & Drop 2, Glitch Bursts)
+  - name: sfx_transitions
+    instrument:
+      engine: sfx
+      preset: glitch_burst
+    volume_db: -6.5
+    notes:
+      - { beat: 4.0,  duration: 4.0, pitch: "riser",            velocity: 0.80 }
+      - { beat: 8.0,  duration: 2.0, pitch: "cinematic_impact", velocity: 0.88 }
+      - { beat: 23.25, duration: 0.75, pitch: "glitch_burst",   velocity: 0.85 }
+      - { beat: 32.0, duration: 2.0, pitch: "cinematic_impact", velocity: 0.92 }
+      - { beat: 47.0, duration: 1.0, pitch: "glitch_burst",     velocity: 0.90 }
+    sends:
+      cyber_hall: -7.0
+
+master:
+  target_lufs: -10.0
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.28
+  stereo_width: 1.12

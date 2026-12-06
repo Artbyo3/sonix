@@ -6,7 +6,10 @@
 
 ```bash
 pip install git+https://github.com/Artbyo3/sonix.git
+sonix setup-soundfont
 ```
+
+`sonix setup-soundfont` downloads the native C++ **FluidSynth** engine and the **GeneralUser GS** studio SoundFont (128 real multi-sampled acoustic/orchestral instruments + 8 real drum kits) so acoustic tracks sound real—never plastic.
 
 *(Optional: install `ffmpeg` on your PATH if you want `.mp3`/`.aac` export in addition to native 24-bit `.wav`, `.flac`, and `.ogg`.)*
 

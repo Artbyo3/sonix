@@ -16,11 +16,22 @@ Never fall back to thin, synthetic Web Audio API oscillators when asked to creat
 ## Quick Command Reference
 
 ```powershell
-# Inspect all available synth presets, drum voices, SFX archetypes, and FX units
+# One-time setup: download FluidSynth C++ binary + GeneralUser GS studio SoundFont (128 real acoustic instruments + 8 real drum kits)
+sonix setup-soundfont
+
+# Inspect all available SoundFont instruments, synth presets, drum voices, SFX archetypes, and FX units
 sonix presets
 
 # Render a full multi-track DAW music project + stems + MIDI + diagnostics
 sonix render project.yaml -o out.wav --stems ./stems --midi out.mid --analyze
+```
+
+## Choosing the Right Engine (No Plastic Sound!)
+
+- **`engine: soundfont` (DEFAULT for real acoustic/orchestral/band instruments & real drums)**: Renders in native C++ via FluidSynth using real multi-sampled recordings (`grand_piano`, `string_ensemble`, `slow_strings`, `tremolo_strings`, `french_horn`, `brass_section`, `choir_aahs`, `concert_harp`, `timpani`, `taiko_drum`, `nylon_guitar`, `overdrive_guitar`, `finger_bass`, `slap_bass`, `alto_sax`, `flute`, `drum_standard`, `drum_power`, `drum_jazz`, `drum_orchestra`, etc.). 10x faster and sounds real—never plastic.
+- **`engine: sampler`**: Load real WAV/MP3/FLAC recordings (vocals, Foley, drum breaks) with pitch-shifting, beat/transient slicing (`auto_slice: true` or `slice_count: 16` + `slice_index`), reverse, looping, or `granular: true` texture clouds.
+- **`engine: synth` / `engine: drums`**: Use specifically for electronic/analog synthesis (Reese bass, Acid 303, supersaw leads, 808/909 electronic drums).
+- **`engine: sfx`**: Layered risers, impacts, explosions, glitches, and Foley.
 
 # Render a multi-asset SFX pack or custom layered SFX spec
 sonix sfx sfx_pack.yaml -o ./sfx_out --analyze

@@ -1,0 +1,229 @@
+name: neon_fracture_breakcore
+bpm: 176
+sample_rate: 48000
+duration_beats: 32
+tail_seconds: 2.5
+seed: 777
+
+buses:
+  - name: etherea_hall
+    volume_db: -3.5
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 260 }
+      - type: convolution_reverb
+        params: { style: hall, decay_sec: 3.2, damping: 0.35, mix: 1.0 }
+      - type: stereo_width
+        params: { width: 1.3 }
+  - name: glitch_delay
+    volume_db: -6.5
+    fx:
+      - type: ping_pong_delay
+        params: { beats: 0.375, feedback: 0.45, mix: 1.0, damping_hz: 5200 }
+
+tracks:
+  # Main frantic jungle/breakcore drum kit (Amen-style syncopation + 32nd-note ratchets)
+  - name: break_drums
+    instrument:
+      engine: drums
+      preset: "909"
+    volume_db: 0.5
+    humanize_ms: 2.0
+    humanize_velocity: 0.06
+    patterns:
+      # Syncopated Amen-style kick pattern across 8 bars (32 beats)
+      - drum: kick
+        steps_per_beat: 4
+        start_beat: 0
+        pattern: "X.x.......X..x..X.x.....x.X.....X.x.......X.x...X..x..X.x...X.X."
+        repeat: 2
+      # Snappy breakcore snare with ghost notes and off-beat chops
+      - drum: snare
+        steps_per_beat: 4
+        start_beat: 0
+        pattern: "....X..g.g..X..g....X..g.g..X.X.....X..g.X..X..g....X.X..X.gX.X."
+        repeat: 2
+      # 32nd-note snare drill fills at the end of bar 4 (beat 14-16) and bar 8 (beat 30-32)
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 14.0
+        pattern: "xXxXxX.XxxXXxXXX"
+        params: { tone_hz: 235, decay: 0.14 }
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 29.5
+        pattern: "g.x.xXxXxXXXxXXXXXXX"
+        params: { tone_hz: 260, decay: 0.12 }
+      # Driving 16th-note jungle ride & hi-hat shimmer
+      - drum: hihat_closed
+        steps_per_beat: 4
+        start_beat: 0
+        pattern: "x.x.x.x.x.x.x.x."
+        repeat: 8
+      - drum: hihat_open
+        steps_per_beat: 4
+        start_beat: 0
+        pattern: "......o.......o."
+        repeat: 8
+      - drum: rim
+        steps_per_beat: 4
+        start_beat: 0
+        pattern: "..g....g...g..g."
+        repeat: 8
+      # Crash on downbeats (bar 1 & bar 5)
+      - drum: crash
+        steps_per_beat: 1
+        start_beat: 0
+        pattern: "X...............X..............."
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 38 }
+      - type: saturation
+        params: { drive: 0.55, mix: 0.85 }
+      - type: compressor
+        params: { threshold_db: -15, ratio: 5.0, attack_ms: 4, release_ms: 55 }
+      - type: peak_eq
+        params: { freq_hz: 3200, gain_db: 2.5, q: 1.1 }
+    sends:
+      etherea_hall: -18.0
+
+  # Secondary crushed glitch-chop percussion layer (bar 5-8 intensity lift)
+  - name: glitch_chops
+    instrument:
+      engine: drums
+      preset: modern
+    volume_db: -5.5
+    pan: 0.15
+    patterns:
+      - drum: clap
+        steps_per_beat: 8
+        start_beat: 16.0
+        pattern: "........X...x.x.........X..x..X."
+        repeat: 4
+      - drum: tom_high
+        steps_per_beat: 8
+        start_beat: 22.0
+        pattern: "x.x.X.x.x.X.X.x."
+      - drum: tom_mid
+        steps_per_beat: 8
+        start_beat: 28.0
+        pattern: "X.x.x.X.x.X."
+    fx:
+      - type: bitcrush
+        params: { bit_depth: 6.5 }
+      - type: highpass
+        params: { cutoff_hz: 320 }
+      - type: distortion
+        params: { drive_db: 10.0 }
+    sends:
+      glitch_delay: -8.0
+
+  # Heavy dark Reese bassline with filter movement
+  - name: reese_bass
+    instrument:
+      engine: synth
+      preset: reese_bass
+    volume_db: -3.5
+    sidechain:
+      source_track: break_drums
+      threshold_db: -18
+      depth_db: -5.5
+      release_ms: 75
+    notes:
+      - { beat: 0.0,  duration: 7.8, pitch: "F1",  velocity: 0.90 }
+      - { beat: 8.0,  duration: 7.8, pitch: "Db1", velocity: 0.92 }
+      - { beat: 16.0, duration: 3.8, pitch: "Eb1", velocity: 0.92 }
+      - { beat: 20.0, duration: 3.8, pitch: "C1",  velocity: 0.90 }
+      - { beat: 24.0, duration: 3.8, pitch: "Db1", velocity: 0.94 }
+      - { beat: 28.0, duration: 3.8, pitch: "Eb1", velocity: 0.95, pitch_bend_semitones: 2.0 }
+    fx:
+      - type: lowpass
+        params: { cutoff_hz: 620 }
+      - type: saturation
+        params: { drive: 0.45, mix: 0.85 }
+    automation:
+      - param: lowpass_hz
+        points:
+          - { beat: 0, value: 380 }
+          - { beat: 8, value: 780 }
+          - { beat: 15, value: 1400 }
+          - { beat: 16, value: 450 }
+          - { beat: 24, value: 950 }
+          - { beat: 31, value: 1800 }
+
+  # Dreamy melancholic Sewerslvt-style ethereal pad (Fm9 -> Dbmaj9 -> Ebadd9 -> Cm7)
+  - name: dreamy_pad
+    instrument:
+      engine: synth
+      preset: warm_pad
+    volume_db: -7.5
+    sidechain:
+      source_track: break_drums
+      threshold_db: -16
+      depth_db: -4.0
+      release_ms: 90
+    notes:
+      - { beat: 0.0,  duration: 8.0, pitch: "Fm9",    octave: 4, velocity: 0.78, spread: true }
+      - { beat: 8.0,  duration: 8.0, pitch: "Dbmaj9", octave: 4, velocity: 0.76, spread: true }
+      - { beat: 16.0, duration: 8.0, pitch: "Ebadd9", octave: 4, velocity: 0.80, spread: true }
+      - { beat: 24.0, duration: 8.0, pitch: "Cm7",    octave: 4, velocity: 0.78, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+      - type: chorus
+        params: { rate_hz: 0.65, depth: 0.35, mix: 0.45 }
+      - type: stereo_width
+        params: { width: 1.25 }
+    sends:
+      etherea_hall: -4.0
+
+  # Crystalline FM bell arpeggio shimmering over the chaos
+  - name: crystal_arp
+    instrument:
+      engine: synth
+      preset: fm_bell
+    volume_db: -10.5
+    pan: -0.25
+    notes:
+      - { beat: 0.0,  duration: 0.75, pitch: "C5",  velocity: 0.72 }
+      - { beat: 1.5,  duration: 0.75, pitch: "G5",  velocity: 0.68 }
+      - { beat: 3.0,  duration: 0.75, pitch: "Ab5", velocity: 0.75 }
+      - { beat: 4.5,  duration: 0.75, pitch: "G5",  velocity: 0.65 }
+      - { beat: 6.0,  duration: 1.5,  pitch: "Eb5", velocity: 0.70 }
+      - { beat: 8.0,  duration: 0.75, pitch: "F5",  velocity: 0.74 }
+      - { beat: 9.5,  duration: 0.75, pitch: "C5",  velocity: 0.66 }
+      - { beat: 11.0, duration: 0.75, pitch: "Ab5", velocity: 0.78 }
+      - { beat: 12.5, duration: 1.5,  pitch: "G5",  velocity: 0.72 }
+      - { beat: 16.0, duration: 0.75, pitch: "Bb5", velocity: 0.76 }
+      - { beat: 17.5, duration: 0.75, pitch: "G5",  velocity: 0.70 }
+      - { beat: 19.0, duration: 0.75, pitch: "F5",  velocity: 0.74 }
+      - { beat: 20.5, duration: 1.25, pitch: "Eb5", velocity: 0.68 }
+      - { beat: 24.0, duration: 0.75, pitch: "G5",  velocity: 0.75 }
+      - { beat: 25.5, duration: 0.75, pitch: "Eb5", velocity: 0.70 }
+      - { beat: 27.0, duration: 0.75, pitch: "D5",  velocity: 0.72 }
+      - { beat: 28.5, duration: 2.0,  pitch: "C5",  velocity: 0.78 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 400 }
+    sends:
+      etherea_hall: -5.0
+      glitch_delay: -6.0
+
+  # Glitch SFX accents on transitions
+  - name: sfx_accents
+    instrument:
+      engine: sfx
+      preset: glitch_burst
+    volume_db: -8.5
+    notes:
+      - { beat: 15.0, duration: 1.0, pitch: "glitch_burst", velocity: 0.85 }
+      - { beat: 31.0, duration: 1.0, pitch: "glitch_burst", velocity: 0.90 }
+    sends:
+      glitch_delay: -7.0
+
+master:
+  target_lufs: -10.5
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.28
+  stereo_width: 1.12

@@ -70,13 +70,15 @@ class PatternStepSpec(BaseModel):
 
 class InstrumentSpec(BaseModel):
     """Sound source definition for a track."""
-    engine: Literal["synth", "drums", "sampler", "sfx", "vst3"] = "synth"
+    engine: Literal["synth", "drums", "sampler", "sfx", "soundfont", "vst3"] = "synth"
     preset: str = "warm_pad"
     params: Dict[str, Any] = Field(default_factory=dict)
     # For sampler engine
     sample_path: Optional[str] = None
     sample_map: Dict[str, str] = Field(default_factory=dict)
     root_note: Union[str, int] = "C4"
+    # For soundfont engine (.sf2/.sf3)
+    soundfont_path: Optional[str] = None
     # For vst3 engine
     plugin_path: Optional[str] = None
 

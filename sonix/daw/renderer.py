@@ -14,6 +14,7 @@ from ..engines.synth import render_synth_note, _dynamic_lowpass
 from ..engines.drums import render_drum_hit
 from ..engines.sampler import render_sampler_note
 from ..engines.sfx import render_sfx_asset
+from ..engines.soundfont import render_soundfont_track
 from ..fx.rack import apply_fx_chain, apply_sidechain
 from ..fx.mastering import master_audio
 
@@ -83,9 +84,12 @@ def _render_track_dry(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Render all notes and patterns for a single track into a stereo (2, total_samples) buffer."""
+    inst = track.instrument
+    if inst.engine == "soundfont":
+        return render_soundfont_track(track, total_samples, sr, bpm, rng)
+
     buf = np.zeros((2, total_samples), dtype=np.float32)
     sec_per_beat = 60.0 / bpm
-    inst = track.instrument
 
     # 1. Render compact step-sequencer patterns (drums or sampler)
     for pat in track.patterns:

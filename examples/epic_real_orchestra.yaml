@@ -1,0 +1,310 @@
+name: crown_of_embers_real_orchestra
+bpm: 112
+sample_rate: 48000
+duration_beats: 48
+tail_seconds: 3.5
+seed: 3002
+
+buses:
+  - name: concert_hall
+    volume_db: -4.5
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 160 }
+      - type: convolution_reverb
+        params: { style: hall, decay_sec: 3.2, damping: 0.48, mix: 1.0 }
+      - type: stereo_width
+        params: { width: 1.2 }
+
+tracks:
+  # 1. Real Sampled Taiko Drums (SoundFont C++)
+  - name: real_taiko
+    instrument:
+      engine: soundfont
+      preset: taiko_drum
+    volume_db: 2.0
+    humanize_ms: 5.0
+    humanize_velocity: 0.08
+    notes:
+      # Intro distant war beats
+      - { beat: 0.0,  duration: 1.0, pitch: "D2", velocity: 0.85 }
+      - { beat: 8.0,  duration: 1.0, pitch: "D2", velocity: 0.90 }
+      - { beat: 12.0, duration: 0.5, pitch: "D2", velocity: 0.78 }
+      - { beat: 13.0, duration: 0.5, pitch: "D2", velocity: 0.82 }
+      - { beat: 14.0, duration: 0.5, pitch: "D2", velocity: 0.88 }
+      - { beat: 14.5, duration: 0.5, pitch: "D2", velocity: 0.90 }
+      - { beat: 15.0, duration: 0.5, pitch: "D2", velocity: 0.95 }
+      - { beat: 15.5, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      # Act II Heroic Taiko Groove
+      - { beat: 16.0, duration: 0.7, pitch: "D2", velocity: 1.00 }
+      - { beat: 16.75, duration: 0.5, pitch: "A2", velocity: 0.76 }
+      - { beat: 17.5, duration: 0.7, pitch: "D2", velocity: 0.92 }
+      - { beat: 18.5, duration: 0.5, pitch: "A2", velocity: 0.78 }
+      - { beat: 19.0, duration: 0.7, pitch: "D2", velocity: 0.94 }
+      - { beat: 20.0, duration: 0.7, pitch: "D2", velocity: 1.00 }
+      - { beat: 20.75, duration: 0.5, pitch: "A2", velocity: 0.78 }
+      - { beat: 21.5, duration: 0.7, pitch: "D2", velocity: 0.92 }
+      - { beat: 22.5, duration: 0.5, pitch: "A2", velocity: 0.80 }
+      - { beat: 23.0, duration: 0.5, pitch: "D2", velocity: 0.94 }
+      - { beat: 23.5, duration: 0.5, pitch: "A2", velocity: 0.88 }
+      - { beat: 24.0, duration: 0.7, pitch: "D2", velocity: 1.00 }
+      - { beat: 24.75, duration: 0.5, pitch: "A2", velocity: 0.78 }
+      - { beat: 25.5, duration: 0.7, pitch: "D2", velocity: 0.94 }
+      - { beat: 26.5, duration: 0.5, pitch: "A2", velocity: 0.80 }
+      - { beat: 27.0, duration: 0.7, pitch: "D2", velocity: 0.94 }
+      - { beat: 28.0, duration: 0.7, pitch: "D2", velocity: 1.00 }
+      - { beat: 29.0, duration: 0.5, pitch: "A2", velocity: 0.84 }
+      - { beat: 29.5, duration: 0.5, pitch: "D2", velocity: 0.90 }
+      - { beat: 30.0, duration: 0.5, pitch: "D2", velocity: 0.94 }
+      - { beat: 30.5, duration: 0.5, pitch: "A2", velocity: 0.92 }
+      - { beat: 31.0, duration: 0.5, pitch: "D2", velocity: 0.98 }
+      - { beat: 31.5, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      # Act III Climax Thunder
+      - { beat: 32.0, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 32.5, duration: 0.5, pitch: "A2", velocity: 0.86 }
+      - { beat: 33.0, duration: 0.5, pitch: "D2", velocity: 0.96 }
+      - { beat: 33.5, duration: 0.5, pitch: "A2", velocity: 0.86 }
+      - { beat: 34.0, duration: 0.5, pitch: "D2", velocity: 0.98 }
+      - { beat: 34.5, duration: 0.5, pitch: "A2", velocity: 0.88 }
+      - { beat: 35.0, duration: 0.5, pitch: "D2", velocity: 0.96 }
+      - { beat: 35.5, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 36.0, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 36.5, duration: 0.5, pitch: "A2", velocity: 0.88 }
+      - { beat: 37.0, duration: 0.5, pitch: "D2", velocity: 0.96 }
+      - { beat: 37.5, duration: 0.5, pitch: "A2", velocity: 0.88 }
+      - { beat: 38.0, duration: 0.5, pitch: "D2", velocity: 0.98 }
+      - { beat: 38.5, duration: 0.5, pitch: "A2", velocity: 0.88 }
+      - { beat: 39.0, duration: 0.5, pitch: "D2", velocity: 0.98 }
+      - { beat: 39.5, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 40.0, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 41.0, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 42.0, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 42.5, duration: 0.5, pitch: "A2", velocity: 0.92 }
+      - { beat: 43.0, duration: 0.5, pitch: "D2", velocity: 0.98 }
+      - { beat: 43.5, duration: 0.5, pitch: "D2", velocity: 1.00 }
+      - { beat: 44.0, duration: 2.0, pitch: "D2", velocity: 1.00 }
+    fx:
+      - type: compressor
+        params: { threshold_db: -14, ratio: 3.5, attack_ms: 10, release_ms: 110 }
+      - type: saturation
+        params: { drive: 0.25, mix: 0.6 }
+    sends:
+      concert_hall: -8.0
+
+  # 2. Real Orchestral Timpani & Cymbals (SoundFont C++)
+  - name: real_timpani
+    instrument:
+      engine: soundfont
+      preset: timpani
+    volume_db: 0.0
+    notes:
+      - { beat: 16.0, duration: 2.0, pitch: "D2",  velocity: 0.95 }
+      - { beat: 20.0, duration: 2.0, pitch: "Bb1", velocity: 0.92 }
+      - { beat: 24.0, duration: 2.0, pitch: "F2",  velocity: 0.95 }
+      - { beat: 28.0, duration: 2.0, pitch: "C2",  velocity: 0.92 }
+      - { beat: 32.0, duration: 2.0, pitch: "D2",  velocity: 1.00 }
+      - { beat: 36.0, duration: 2.0, pitch: "Bb1", velocity: 0.98 }
+      - { beat: 38.0, duration: 2.0, pitch: "G2",  velocity: 0.98 }
+      - { beat: 40.0, duration: 2.0, pitch: "A2",  velocity: 1.00 }
+      - { beat: 44.0, duration: 3.0, pitch: "D2",  velocity: 1.00 }
+    sends:
+      concert_hall: -7.0
+
+  # 3. Real Multi-Sampled Steinway Grand Piano (Intro Motif & Counter-Arpeggio)
+  - name: grand_piano
+    instrument:
+      engine: soundfont
+      preset: grand_piano
+    volume_db: 1.0
+    pan: -0.18
+    humanize_ms: 8.0
+    humanize_velocity: 0.07
+    notes:
+      - { beat: 0.0,  duration: 2.0, pitch: ["D3", "D4"],  velocity: 0.72 }
+      - { beat: 1.5,  duration: 2.0, pitch: "F4",          velocity: 0.68 }
+      - { beat: 3.0,  duration: 2.0, pitch: "A4",          velocity: 0.76 }
+      - { beat: 4.5,  duration: 2.0, pitch: "G4",          velocity: 0.70 }
+      - { beat: 6.0,  duration: 2.0, pitch: "F4",          velocity: 0.68 }
+      - { beat: 7.5,  duration: 2.0, pitch: "E4",          velocity: 0.66 }
+      - { beat: 8.0,  duration: 2.0, pitch: ["Bb2", "D4"], velocity: 0.78 }
+      - { beat: 9.5,  duration: 2.0, pitch: "F4",          velocity: 0.74 }
+      - { beat: 11.0, duration: 2.0, pitch: "Bb4",         velocity: 0.82 }
+      - { beat: 12.0, duration: 2.0, pitch: ["C3", "G4"],  velocity: 0.84 }
+      - { beat: 13.5, duration: 2.0, pitch: "A4",          velocity: 0.86 }
+      - { beat: 15.0, duration: 1.0, pitch: "C#5",         velocity: 0.90 }
+      # Final resonant piano chord
+      - { beat: 44.0, duration: 4.0, pitch: ["D2", "D3", "A3", "D4", "F4", "A4"], velocity: 0.92, strum_ms: 25 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 90 }
+    sends:
+      concert_hall: -5.0
+
+  # 4. Real Multi-Sampled Cello & Contrabass Ostinato
+  - name: real_cellos
+    instrument:
+      engine: soundfont
+      preset: cello
+    volume_db: -0.5
+    pan: 0.22
+    humanize_ms: 4.0
+    humanize_velocity: 0.06
+    notes:
+      - { beat: 0.0,  duration: 0.45, pitch: "D3", velocity: 0.70 }
+      - { beat: 0.5,  duration: 0.45, pitch: "D3", velocity: 0.62 }
+      - { beat: 1.0,  duration: 0.45, pitch: "F3", velocity: 0.72 }
+      - { beat: 1.5,  duration: 0.45, pitch: "D3", velocity: 0.64 }
+      - { beat: 2.0,  duration: 0.45, pitch: "A3", velocity: 0.75 }
+      - { beat: 2.5,  duration: 0.45, pitch: "D3", velocity: 0.64 }
+      - { beat: 3.0,  duration: 0.45, pitch: "G3", velocity: 0.72 }
+      - { beat: 3.5,  duration: 0.45, pitch: "F3", velocity: 0.66 }
+      - { beat: 4.0,  duration: 0.45, pitch: "D3", velocity: 0.74 }
+      - { beat: 4.5,  duration: 0.45, pitch: "D3", velocity: 0.66 }
+      - { beat: 5.0,  duration: 0.45, pitch: "F3", velocity: 0.76 }
+      - { beat: 5.5,  duration: 0.45, pitch: "D3", velocity: 0.68 }
+      - { beat: 6.0,  duration: 0.45, pitch: "E3", velocity: 0.78 }
+      - { beat: 6.5,  duration: 0.45, pitch: "D3", velocity: 0.68 }
+      - { beat: 7.0,  duration: 0.45, pitch: "F3", velocity: 0.74 }
+      - { beat: 7.5,  duration: 0.45, pitch: "E3", velocity: 0.70 }
+      - { beat: 8.0,  duration: 0.45, pitch: "Bb2", velocity: 0.80 }
+      - { beat: 8.5,  duration: 0.45, pitch: "F3",  velocity: 0.72 }
+      - { beat: 9.0,  duration: 0.45, pitch: "D3",  velocity: 0.76 }
+      - { beat: 9.5,  duration: 0.45, pitch: "F3",  velocity: 0.72 }
+      - { beat: 10.0, duration: 0.45, pitch: "Bb2", velocity: 0.82 }
+      - { beat: 10.5, duration: 0.45, pitch: "F3",  velocity: 0.74 }
+      - { beat: 11.0, duration: 0.45, pitch: "G3",  velocity: 0.80 }
+      - { beat: 11.5, duration: 0.45, pitch: "A3",  velocity: 0.78 }
+      - { beat: 12.0, duration: 0.45, pitch: "C3",  velocity: 0.86 }
+      - { beat: 12.5, duration: 0.45, pitch: "G3",  velocity: 0.78 }
+      - { beat: 13.0, duration: 0.45, pitch: "E3",  velocity: 0.84 }
+      - { beat: 13.5, duration: 0.45, pitch: "G3",  velocity: 0.80 }
+      - { beat: 14.0, duration: 0.45, pitch: "A3",  velocity: 0.90 }
+      - { beat: 14.5, duration: 0.45, pitch: "Bb3", velocity: 0.92 }
+      - { beat: 15.0, duration: 0.45, pitch: "C4",  velocity: 0.94 }
+      - { beat: 15.5, duration: 0.45, pitch: "C#4", velocity: 0.96 }
+      # Driving bass-cello roots through Act II & III
+      - { beat: 16.0, duration: 3.9, pitch: ["D2", "D3"],   velocity: 0.92 }
+      - { beat: 20.0, duration: 3.9, pitch: ["Bb1", "Bb2"], velocity: 0.90 }
+      - { beat: 24.0, duration: 3.9, pitch: ["F2", "F3"],   velocity: 0.92 }
+      - { beat: 28.0, duration: 3.9, pitch: ["C2", "C3"],   velocity: 0.90 }
+      - { beat: 32.0, duration: 3.9, pitch: ["D2", "D3"],   velocity: 0.96 }
+      - { beat: 36.0, duration: 1.9, pitch: ["Bb1", "Bb2"], velocity: 0.94 }
+      - { beat: 38.0, duration: 1.9, pitch: ["G2", "G3"],   velocity: 0.94 }
+      - { beat: 40.0, duration: 3.9, pitch: ["A2", "A3"],   velocity: 0.98 }
+      - { beat: 44.0, duration: 4.0, pitch: ["D2", "D3"],   velocity: 1.00 }
+    sends:
+      concert_hall: -6.0
+
+  # 5. Real Multi-Sampled String Ensemble (Lush Sweeping Orchestral Strings)
+  - name: real_strings
+    instrument:
+      engine: soundfont
+      preset: string_ensemble
+    volume_db: -0.5
+    notes:
+      - { beat: 8.0,  duration: 4.0, pitch: "Bbmaj7", octave: 3, velocity: 0.68, spread: true }
+      - { beat: 12.0, duration: 4.0, pitch: "C",      octave: 4, velocity: 0.76, spread: true }
+      - { beat: 16.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.88, spread: true }
+      - { beat: 20.0, duration: 4.0, pitch: "Bbmaj7", octave: 3, velocity: 0.86, spread: true }
+      - { beat: 24.0, duration: 4.0, pitch: "F",      octave: 4, velocity: 0.90, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "C",      octave: 4, velocity: 0.88, spread: true }
+      - { beat: 32.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.96, spread: true }
+      - { beat: 36.0, duration: 2.0, pitch: "Bb",     octave: 4, velocity: 0.94, spread: true }
+      - { beat: 38.0, duration: 2.0, pitch: "Gm7",    octave: 4, velocity: 0.94, spread: true }
+      - { beat: 40.0, duration: 4.0, pitch: "A7",     octave: 4, velocity: 0.98, spread: true }
+      - { beat: 44.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 1.00, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 160 }
+      - type: stereo_width
+        params: { width: 1.25 }
+    sends:
+      concert_hall: -4.0
+
+  # 6. Real Multi-Sampled French Horns & Brass Section (Heroic Theme)
+  - name: real_french_horns
+    instrument:
+      engine: soundfont
+      preset: french_horn
+    volume_db: 1.5
+    pan: 0.14
+    notes:
+      - { beat: 16.0, duration: 3.0, pitch: "D4",  velocity: 0.90 }
+      - { beat: 19.0, duration: 1.0, pitch: "E4",  velocity: 0.84 }
+      - { beat: 20.0, duration: 3.0, pitch: "F4",  velocity: 0.94 }
+      - { beat: 23.0, duration: 1.0, pitch: "G4",  velocity: 0.88 }
+      - { beat: 24.0, duration: 3.0, pitch: "A4",  velocity: 0.96 }
+      - { beat: 27.0, duration: 1.0, pitch: "G4",  velocity: 0.88 }
+      - { beat: 28.0, duration: 2.0, pitch: "E4",  velocity: 0.88 }
+      - { beat: 30.0, duration: 2.0, pitch: "C4",  velocity: 0.86 }
+      # Act III Octave Triumph
+      - { beat: 32.0, duration: 3.0, pitch: ["D4", "D5"], velocity: 0.96 }
+      - { beat: 35.0, duration: 1.0, pitch: ["E4", "E5"], velocity: 0.92 }
+      - { beat: 36.0, duration: 2.0, pitch: ["F4", "F5"], velocity: 0.98 }
+      - { beat: 38.0, duration: 2.0, pitch: ["G4", "G5"], velocity: 0.98 }
+      - { beat: 40.0, duration: 3.0, pitch: ["A4", "A5"], velocity: 1.00 }
+      - { beat: 43.0, duration: 1.0, pitch: ["G4", "G5"], velocity: 0.96 }
+      - { beat: 44.0, duration: 4.0, pitch: ["D4", "D5"], velocity: 1.00 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 120 }
+      - type: saturation
+        params: { drive: 0.2, mix: 0.5 }
+    sends:
+      concert_hall: -4.0
+
+  # 7. Real Sampled Cathedral Choir Aahs
+  - name: real_choir
+    instrument:
+      engine: soundfont
+      preset: choir_aahs
+    volume_db: -1.5
+    notes:
+      - { beat: 16.0, duration: 4.0, pitch: "Dm", octave: 4, velocity: 0.82, spread: true }
+      - { beat: 20.0, duration: 4.0, pitch: "Bb", octave: 4, velocity: 0.82, spread: true }
+      - { beat: 24.0, duration: 4.0, pitch: "F",  octave: 4, velocity: 0.86, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "C",  octave: 4, velocity: 0.84, spread: true }
+      - { beat: 32.0, duration: 4.0, pitch: "Dm", octave: 4, velocity: 0.95, spread: true }
+      - { beat: 36.0, duration: 4.0, pitch: "Gm", octave: 4, velocity: 0.94, spread: true }
+      - { beat: 40.0, duration: 4.0, pitch: "A",  octave: 4, velocity: 0.98, spread: true }
+      - { beat: 44.0, duration: 4.0, pitch: "Dm", octave: 4, velocity: 1.00, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 220 }
+    sends:
+      concert_hall: -3.5
+
+  # 8. Real Concert Harp Glissando & Sparkle
+  - name: real_harp
+    instrument:
+      engine: soundfont
+      preset: concert_harp
+    volume_db: -1.0
+    pan: 0.25
+    notes:
+      - { beat: 15.25, duration: 1.5, pitch: ["D4", "F4", "A4", "D5", "F5", "A5"], velocity: 0.84, strum_ms: 42 }
+      - { beat: 31.25, duration: 1.5, pitch: ["C4", "E4", "G4", "C5", "E5", "G5"], velocity: 0.88, strum_ms: 42 }
+      - { beat: 43.25, duration: 2.0, pitch: ["D4", "F4", "A4", "D5", "F5", "A5", "D6"], velocity: 0.94, strum_ms: 38 }
+    sends:
+      concert_hall: -4.0
+
+  # 9. Trailer Risers & Impacts (Layered SFX)
+  - name: trailer_sfx
+    instrument:
+      engine: sfx
+      preset: cinematic_impact
+    volume_db: -7.5
+    notes:
+      - { beat: 12.0, duration: 4.0, pitch: "riser",            velocity: 0.78 }
+      - { beat: 16.0, duration: 2.5, pitch: "cinematic_impact", velocity: 0.85 }
+      - { beat: 32.0, duration: 2.5, pitch: "cinematic_impact", velocity: 0.90 }
+      - { beat: 44.0, duration: 3.0, pitch: "cinematic_impact", velocity: 0.94 }
+    sends:
+      concert_hall: -6.0
+
+master:
+  target_lufs: -11.5
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.16
+  stereo_width: 1.1

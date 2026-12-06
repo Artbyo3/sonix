@@ -1,0 +1,370 @@
+name: crown_of_embers_epic
+bpm: 112
+sample_rate: 48000
+duration_beats: 48
+tail_seconds: 3.5
+seed: 3001
+
+buses:
+  - name: cathedral_hall
+    volume_db: -3.0
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 180 }
+      - type: convolution_reverb
+        params: { style: cathedral, decay_sec: 3.8, damping: 0.42, mix: 1.0 }
+      - type: stereo_width
+        params: { width: 1.25 }
+  - name: epic_delay
+    volume_db: -7.0
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 280 }
+      - type: ping_pong_delay
+        params: { beats: 0.75, feedback: 0.42, mix: 1.0, damping_hz: 3600 }
+
+tracks:
+  # 1. Thundering War Drums (Taiko, Cinematic Booms, Tribal Toms, Crashes)
+  - name: war_drums
+    instrument:
+      engine: drums
+      preset: cinematic
+    volume_db: 0.5
+    humanize_ms: 4.5
+    humanize_velocity: 0.08
+    patterns:
+      # Intro ominous distant booms (beats 0-16)
+      - drum: cinematic_boom
+        steps_per_beat: 1
+        start_beat: 0
+        pattern: "X.......X......."
+      - drum: taiko
+        steps_per_beat: 2
+        start_beat: 8
+        pattern: "o.g.o.g.x.o.x.X."
+      # Act II Heroic War Groove (beats 16-32)
+      - drum: taiko
+        steps_per_beat: 4
+        start_beat: 16
+        pattern: "X..x..X...x.X..gX..x..X...x.X.x."
+        repeat: 2
+      - drum: cinematic_boom
+        steps_per_beat: 1
+        start_beat: 16
+        pattern: "X...X...X...X..."
+      - drum: tom_low
+        steps_per_beat: 4
+        start_beat: 16
+        pattern: "..o...o...o...o."
+        repeat: 4
+      - drum: tom_mid
+        steps_per_beat: 4
+        start_beat: 24
+        pattern: "....x..g....x.x."
+        repeat: 2
+      # Act III Climax Double-Time War Drums (beats 32-44)
+      - drum: taiko
+        steps_per_beat: 4
+        start_beat: 32
+        pattern: "X.x.X.x.X.x.X.XX"
+        repeat: 3
+      - drum: cinematic_boom
+        steps_per_beat: 1
+        start_beat: 32
+        pattern: "X...X...X...X..."
+      - drum: crash
+        steps_per_beat: 1
+        start_beat: 16
+        pattern: "X.......X.......X.......X......."
+      # Final thunderous cadence (beat 44)
+      - drum: cinematic_boom
+        steps_per_beat: 1
+        start_beat: 44
+        pattern: "X..."
+      - drum: taiko
+        steps_per_beat: 4
+        start_beat: 43
+        pattern: "x.x.X..."
+    fx:
+      - type: saturation
+        params: { drive: 0.42, mix: 0.75 }
+      - type: compressor
+        params: { threshold_db: -14, ratio: 3.5, attack_ms: 8, release_ms: 110 }
+    sends:
+      cathedral_hall: -10.0
+
+  # 2. Driving Cinematic String Ostinato (builds from dark pulse to soaring climax)
+  - name: string_ostinato
+    instrument:
+      engine: synth
+      preset: pluck_synth
+      params:
+        cutoff_hz: 650
+        filter_env_hz: 2400
+        release: 0.22
+    volume_db: -6.5
+    pan: -0.22
+    humanize_ms: 3.0
+    humanize_velocity: 0.06
+    notes:
+      # Bar 1-2 (Dm)
+      - { beat: 0.0,  duration: 0.45, pitch: "D3", velocity: 0.72 }
+      - { beat: 0.5,  duration: 0.45, pitch: "A3", velocity: 0.62 }
+      - { beat: 1.0,  duration: 0.45, pitch: "F3", velocity: 0.68 }
+      - { beat: 1.5,  duration: 0.45, pitch: "A3", velocity: 0.62 }
+      - { beat: 2.0,  duration: 0.45, pitch: "D3", velocity: 0.75 }
+      - { beat: 2.5,  duration: 0.45, pitch: "A3", velocity: 0.64 }
+      - { beat: 3.0,  duration: 0.45, pitch: "G3", velocity: 0.70 }
+      - { beat: 3.5,  duration: 0.45, pitch: "F3", velocity: 0.64 }
+      - { beat: 4.0,  duration: 0.45, pitch: "D3", velocity: 0.76 }
+      - { beat: 4.5,  duration: 0.45, pitch: "A3", velocity: 0.66 }
+      - { beat: 5.0,  duration: 0.45, pitch: "F3", velocity: 0.72 }
+      - { beat: 5.5,  duration: 0.45, pitch: "A3", velocity: 0.66 }
+      - { beat: 6.0,  duration: 0.45, pitch: "E3", velocity: 0.78 }
+      - { beat: 6.5,  duration: 0.45, pitch: "A3", velocity: 0.68 }
+      - { beat: 7.0,  duration: 0.45, pitch: "F3", velocity: 0.74 }
+      - { beat: 7.5,  duration: 0.45, pitch: "E3", velocity: 0.70 }
+      # Bar 3-4 (Bb -> C build)
+      - { beat: 8.0,  duration: 0.45, pitch: "Bb2", velocity: 0.78 }
+      - { beat: 8.5,  duration: 0.45, pitch: "F3",  velocity: 0.68 }
+      - { beat: 9.0,  duration: 0.45, pitch: "D3",  velocity: 0.74 }
+      - { beat: 9.5,  duration: 0.45, pitch: "F3",  velocity: 0.68 }
+      - { beat: 10.0, duration: 0.45, pitch: "Bb2", velocity: 0.80 }
+      - { beat: 10.5, duration: 0.45, pitch: "F3",  velocity: 0.72 }
+      - { beat: 11.0, duration: 0.45, pitch: "G3",  velocity: 0.78 }
+      - { beat: 11.5, duration: 0.45, pitch: "A3",  velocity: 0.76 }
+      - { beat: 12.0, duration: 0.45, pitch: "C3",  velocity: 0.84 }
+      - { beat: 12.5, duration: 0.45, pitch: "G3",  velocity: 0.76 }
+      - { beat: 13.0, duration: 0.45, pitch: "E3",  velocity: 0.82 }
+      - { beat: 13.5, duration: 0.45, pitch: "G3",  velocity: 0.78 }
+      - { beat: 14.0, duration: 0.45, pitch: "A3",  velocity: 0.88 }
+      - { beat: 14.5, duration: 0.45, pitch: "Bb3", velocity: 0.90 }
+      - { beat: 15.0, duration: 0.45, pitch: "C4",  velocity: 0.94 }
+      - { beat: 15.5, duration: 0.45, pitch: "C#4", velocity: 0.96 }
+      # Act II & III Ostinato pulse (beats 16-44)
+      - { beat: 16.0, duration: 0.45, pitch: "D3",  velocity: 0.88 }
+      - { beat: 16.5, duration: 0.45, pitch: "A3",  velocity: 0.78 }
+      - { beat: 17.0, duration: 0.45, pitch: "D4",  velocity: 0.84 }
+      - { beat: 17.5, duration: 0.45, pitch: "A3",  velocity: 0.76 }
+      - { beat: 18.0, duration: 0.45, pitch: "D3",  velocity: 0.88 }
+      - { beat: 18.5, duration: 0.45, pitch: "A3",  velocity: 0.78 }
+      - { beat: 19.0, duration: 0.45, pitch: "F3",  velocity: 0.84 }
+      - { beat: 19.5, duration: 0.45, pitch: "A3",  velocity: 0.78 }
+      - { beat: 20.0, duration: 0.45, pitch: "Bb2", velocity: 0.88 }
+      - { beat: 20.5, duration: 0.45, pitch: "F3",  velocity: 0.78 }
+      - { beat: 21.0, duration: 0.45, pitch: "Bb3", velocity: 0.84 }
+      - { beat: 21.5, duration: 0.45, pitch: "F3",  velocity: 0.76 }
+      - { beat: 22.0, duration: 0.45, pitch: "Bb2", velocity: 0.88 }
+      - { beat: 22.5, duration: 0.45, pitch: "F3",  velocity: 0.78 }
+      - { beat: 23.0, duration: 0.45, pitch: "D3",  velocity: 0.84 }
+      - { beat: 23.5, duration: 0.45, pitch: "F3",  velocity: 0.78 }
+      - { beat: 24.0, duration: 0.45, pitch: "F2",  velocity: 0.88 }
+      - { beat: 24.5, duration: 0.45, pitch: "C3",  velocity: 0.78 }
+      - { beat: 25.0, duration: 0.45, pitch: "F3",  velocity: 0.86 }
+      - { beat: 25.5, duration: 0.45, pitch: "C3",  velocity: 0.78 }
+      - { beat: 26.0, duration: 0.45, pitch: "F2",  velocity: 0.88 }
+      - { beat: 26.5, duration: 0.45, pitch: "C3",  velocity: 0.80 }
+      - { beat: 27.0, duration: 0.45, pitch: "A3",  velocity: 0.86 }
+      - { beat: 27.5, duration: 0.45, pitch: "C3",  velocity: 0.80 }
+      - { beat: 28.0, duration: 0.45, pitch: "C3",  velocity: 0.90 }
+      - { beat: 28.5, duration: 0.45, pitch: "G3",  velocity: 0.82 }
+      - { beat: 29.0, duration: 0.45, pitch: "C4",  velocity: 0.88 }
+      - { beat: 29.5, duration: 0.45, pitch: "G3",  velocity: 0.82 }
+      - { beat: 30.0, duration: 0.45, pitch: "A3",  velocity: 0.90 }
+      - { beat: 30.5, duration: 0.45, pitch: "G3",  velocity: 0.84 }
+      - { beat: 31.0, duration: 0.45, pitch: "E3",  velocity: 0.92 }
+      - { beat: 31.5, duration: 0.45, pitch: "C#3", velocity: 0.94 }
+      - { beat: 32.0, duration: 0.45, pitch: "D3",  velocity: 0.94 }
+      - { beat: 32.5, duration: 0.45, pitch: "A3",  velocity: 0.86 }
+      - { beat: 33.0, duration: 0.45, pitch: "D4",  velocity: 0.92 }
+      - { beat: 33.5, duration: 0.45, pitch: "F4",  velocity: 0.90 }
+      - { beat: 34.0, duration: 0.45, pitch: "D3",  velocity: 0.94 }
+      - { beat: 34.5, duration: 0.45, pitch: "A3",  velocity: 0.86 }
+      - { beat: 35.0, duration: 0.45, pitch: "D4",  velocity: 0.92 }
+      - { beat: 35.5, duration: 0.45, pitch: "A3",  velocity: 0.86 }
+      - { beat: 36.0, duration: 0.45, pitch: "Bb2", velocity: 0.94 }
+      - { beat: 36.5, duration: 0.45, pitch: "F3",  velocity: 0.86 }
+      - { beat: 37.0, duration: 0.45, pitch: "Bb3", velocity: 0.92 }
+      - { beat: 37.5, duration: 0.45, pitch: "D4",  velocity: 0.90 }
+      - { beat: 38.0, duration: 0.45, pitch: "G2",  velocity: 0.94 }
+      - { beat: 38.5, duration: 0.45, pitch: "D3",  velocity: 0.86 }
+      - { beat: 39.0, duration: 0.45, pitch: "G3",  velocity: 0.92 }
+      - { beat: 39.5, duration: 0.45, pitch: "Bb3", velocity: 0.90 }
+      - { beat: 40.0, duration: 0.45, pitch: "A2",  velocity: 0.96 }
+      - { beat: 40.5, duration: 0.45, pitch: "E3",  velocity: 0.90 }
+      - { beat: 41.0, duration: 0.45, pitch: "A3",  velocity: 0.96 }
+      - { beat: 41.5, duration: 0.45, pitch: "C#4", velocity: 0.96 }
+      - { beat: 42.0, duration: 0.45, pitch: "A2",  velocity: 0.98 }
+      - { beat: 42.5, duration: 0.45, pitch: "E3",  velocity: 0.92 }
+      - { beat: 43.0, duration: 0.45, pitch: "A3",  velocity: 0.98 }
+      - { beat: 43.5, duration: 0.45, pitch: "C#4", velocity: 1.00 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 160 }
+    automation:
+      - param: lowpass_hz
+        points:
+          - { beat: 0,  value: 900 }
+          - { beat: 15, value: 4500 }
+          - { beat: 32, value: 6500 }
+          - { beat: 44, value: 8000 }
+    sends:
+      cathedral_hall: -6.0
+      epic_delay: -10.0
+
+  # 3. Soaring Cinematic Strings (Full chords + high heroic melody in Act III)
+  - name: cinematic_strings
+    instrument:
+      engine: synth
+      preset: cinematic_strings
+    volume_db: -5.5
+    notes:
+      # Act II Sweeping Chords
+      - { beat: 16.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.82, spread: true }
+      - { beat: 20.0, duration: 4.0, pitch: "Bbmaj7", octave: 3, velocity: 0.80, spread: true }
+      - { beat: 24.0, duration: 4.0, pitch: "F",      octave: 4, velocity: 0.84, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "C",      octave: 4, velocity: 0.82, spread: true }
+      # Act III Soaring Climax Chords
+      - { beat: 32.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.92, spread: true }
+      - { beat: 36.0, duration: 2.0, pitch: "Bb",     octave: 4, velocity: 0.90, spread: true }
+      - { beat: 38.0, duration: 2.0, pitch: "Gm7",    octave: 4, velocity: 0.90, spread: true }
+      - { beat: 40.0, duration: 4.0, pitch: "A7",     octave: 4, velocity: 0.95, spread: true }
+      - { beat: 44.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.96, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 200 }
+      - type: stereo_width
+        params: { width: 1.25 }
+    sends:
+      cathedral_hall: -4.0
+
+  # 4. Heroic Epic Brass Stabs & Melody
+  - name: epic_brass
+    instrument:
+      engine: synth
+      preset: brass_stab
+    volume_db: -4.5
+    pan: 0.14
+    notes:
+      # Act II Heroic Theme
+      - { beat: 16.0, duration: 3.0, pitch: "D4",  velocity: 0.88 }
+      - { beat: 19.0, duration: 1.0, pitch: "E4",  velocity: 0.82 }
+      - { beat: 20.0, duration: 3.0, pitch: "F4",  velocity: 0.92 }
+      - { beat: 23.0, duration: 1.0, pitch: "G4",  velocity: 0.86 }
+      - { beat: 24.0, duration: 3.0, pitch: "A4",  velocity: 0.95 }
+      - { beat: 27.0, duration: 1.0, pitch: "G4",  velocity: 0.88 }
+      - { beat: 28.0, duration: 2.0, pitch: "E4",  velocity: 0.88 }
+      - { beat: 30.0, duration: 2.0, pitch: "C4",  velocity: 0.86 }
+      # Act III Octave-Up Triumph Theme
+      - { beat: 32.0, duration: 3.0, pitch: ["D4", "D5"], velocity: 0.94 }
+      - { beat: 35.0, duration: 1.0, pitch: ["E4", "E5"], velocity: 0.90 }
+      - { beat: 36.0, duration: 2.0, pitch: ["F4", "F5"], velocity: 0.96 }
+      - { beat: 38.0, duration: 2.0, pitch: ["G4", "G5"], velocity: 0.96 }
+      - { beat: 40.0, duration: 3.0, pitch: ["A4", "A5"], velocity: 1.00 }
+      - { beat: 43.0, duration: 1.0, pitch: ["G4", "G5"], velocity: 0.94 }
+      - { beat: 44.0, duration: 4.0, pitch: ["D4", "D5"], velocity: 1.00 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 160 }
+      - type: saturation
+        params: { drive: 0.32, mix: 0.7 }
+      - type: peak_eq
+        params: { freq_hz: 1800, gain_db: 2.0, q: 1.0 }
+    sends:
+      cathedral_hall: -4.5
+
+  # 5. Cathedral Choir (Formant Vocal Pad)
+  - name: cathedral_choir
+    instrument:
+      engine: synth
+      preset: lush_choir
+    volume_db: -6.0
+    notes:
+      - { beat: 8.0,  duration: 8.0, pitch: "Dm",     octave: 4, velocity: 0.65, spread: true }
+      - { beat: 16.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.82, spread: true }
+      - { beat: 20.0, duration: 4.0, pitch: "Bb",     octave: 4, velocity: 0.82, spread: true }
+      - { beat: 24.0, duration: 4.0, pitch: "F",      octave: 4, velocity: 0.86, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "C",      octave: 4, velocity: 0.84, spread: true }
+      - { beat: 32.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.94, spread: true }
+      - { beat: 36.0, duration: 4.0, pitch: "Gm",     octave: 4, velocity: 0.92, spread: true }
+      - { beat: 40.0, duration: 4.0, pitch: "A",      octave: 4, velocity: 0.96, spread: true }
+      - { beat: 44.0, duration: 4.0, pitch: "Dm",     octave: 4, velocity: 0.98, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 260 }
+    sends:
+      cathedral_hall: -3.0
+
+  # 6. Deep Hybrid Sub / Brass Bass Anchor
+  - name: sub_anchor
+    instrument:
+      engine: synth
+      preset: dark_drone
+    volume_db: -4.0
+    sidechain:
+      source_track: war_drums
+      threshold_db: -16
+      depth_db: -4.0
+      release_ms: 140
+    notes:
+      - { beat: 0.0,  duration: 8.0, pitch: "D1",  velocity: 0.72 }
+      - { beat: 8.0,  duration: 4.0, pitch: "Bb1", velocity: 0.78 }
+      - { beat: 12.0, duration: 4.0, pitch: "C2",  velocity: 0.84 }
+      - { beat: 16.0, duration: 4.0, pitch: "D1",  velocity: 0.92 }
+      - { beat: 20.0, duration: 4.0, pitch: "Bb1", velocity: 0.90 }
+      - { beat: 24.0, duration: 4.0, pitch: "F1",  velocity: 0.92 }
+      - { beat: 28.0, duration: 4.0, pitch: "C2",  velocity: 0.90 }
+      - { beat: 32.0, duration: 4.0, pitch: "D1",  velocity: 0.96 }
+      - { beat: 36.0, duration: 2.0, pitch: "Bb1", velocity: 0.94 }
+      - { beat: 38.0, duration: 2.0, pitch: "G1",  velocity: 0.94 }
+      - { beat: 40.0, duration: 4.0, pitch: "A1",  velocity: 0.98 }
+      - { beat: 44.0, duration: 4.0, pitch: "D1",  velocity: 1.00 }
+    fx:
+      - type: lowpass
+        params: { cutoff_hz: 360 }
+
+  # 7. Intimate Harp / Piano Intro Motif & Final Shimmer
+  - name: cathedral_harp
+    instrument:
+      engine: synth
+      preset: harp
+    volume_db: -6.0
+    pan: 0.25
+    notes:
+      - { beat: 0.0, duration: 2.0, pitch: "D4", velocity: 0.76 }
+      - { beat: 1.5, duration: 2.0, pitch: "F4", velocity: 0.72 }
+      - { beat: 3.0, duration: 2.0, pitch: "A4", velocity: 0.80 }
+      - { beat: 4.5, duration: 2.0, pitch: "G4", velocity: 0.74 }
+      - { beat: 6.0, duration: 2.0, pitch: "F4", velocity: 0.72 }
+      - { beat: 7.5, duration: 2.0, pitch: "E4", velocity: 0.70 }
+      - { beat: 8.0, duration: 2.0, pitch: "D4", velocity: 0.78 }
+      - { beat: 9.5, duration: 2.0, pitch: "F4", velocity: 0.76 }
+      - { beat: 11.0, duration: 2.0, pitch: "Bb4", velocity: 0.82 }
+      - { beat: 12.5, duration: 2.0, pitch: "A4", velocity: 0.80 }
+      # Heroic glissando into final chord
+      - { beat: 43.25, duration: 1.5, pitch: ["D4", "F4", "A4", "D5", "F5", "A5"], velocity: 0.88, strum_ms: 45 }
+    sends:
+      cathedral_hall: -4.0
+      epic_delay: -6.0
+
+  # 8. Trailer SFX (Risers & Massive Impacts)
+  - name: trailer_sfx
+    instrument:
+      engine: sfx
+      preset: cinematic_impact
+    volume_db: -4.5
+    notes:
+      - { beat: 12.0, duration: 4.0, pitch: "riser",            velocity: 0.85 }
+      - { beat: 16.0, duration: 2.5, pitch: "cinematic_impact", velocity: 0.94 }
+      - { beat: 30.0, duration: 2.0, pitch: "riser",            velocity: 0.82 }
+      - { beat: 32.0, duration: 2.5, pitch: "cinematic_impact", velocity: 0.98 }
+      - { beat: 44.0, duration: 3.0, pitch: "cinematic_impact", velocity: 1.00 }
+    sends:
+      cathedral_hall: -6.0
+
+master:
+  target_lufs: -11.0
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.24
+  stereo_width: 1.12

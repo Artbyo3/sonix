@@ -12,6 +12,7 @@ from .schema import MusicProjectSpec, SfxAssetSpec, SfxPackSpec
 from .engines.synth import SYNTH_PRESETS
 from .engines.drums import DRUM_VOICES
 from .engines.sfx import SFX_ARCHETYPES, render_sfx_asset
+from .engines.soundfont import SOUNDFONT_INSTRUMENTS, setup_soundfont_and_fluidsynth
 from .daw.renderer import render_project, export_audio
 from .daw.midi_io import import_midi_to_spec, export_spec_to_midi
 from .analysis.diagnostics import analyze_audio, analyze_file
@@ -116,6 +117,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
 
 def cmd_presets(_args: argparse.Namespace) -> None:
     catalog = {
+        "soundfont_instruments": sorted(SOUNDFONT_INSTRUMENTS.keys()),
         "synth_presets": sorted(SYNTH_PRESETS.keys()),
         "drum_voices": DRUM_VOICES,
         "drum_kits": ["modern", "808", "909", "lofi", "acoustic", "cinematic"],
@@ -134,6 +136,11 @@ def cmd_presets(_args: argparse.Namespace) -> None:
         ],
     }
     print(json.dumps(catalog, indent=2))
+
+
+def cmd_setup_soundfont(_args: argparse.Namespace) -> None:
+    info = setup_soundfont_and_fluidsynth()
+    print(json.dumps({"ok": True, **info}, indent=2))
 
 
 def cmd_midi_import(args: argparse.Namespace) -> None:
@@ -193,6 +200,9 @@ def main() -> None:
     p_val = sub.add_parser("validate", help="Validate a Sonix YAML/JSON spec without rendering")
     p_val.add_argument("spec", help="Path to spec file")
     p_val.set_defaults(func=cmd_validate)
+
+    p_sf = sub.add_parser("setup-soundfont", help="Download FluidSynth C++ binary and GeneralUser GS studio SoundFont")
+    p_sf.set_defaults(func=cmd_setup_soundfont)
 
     args = parser.parse_args()
     args.func(args)

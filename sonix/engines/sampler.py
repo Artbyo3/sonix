@@ -123,12 +123,28 @@ def render_sampler_note(
     p = dict(params or {})
     audio = load_audio_stereo(sample_path, sr)
 
-    # Optional slice/trim
-    start_s = float(p.get("start_sec", 0.0))
-    end_s = p.get("end_sec", None)
-    s_idx = max(0, int(start_s * sr))
-    e_idx = int(end_s * sr) if end_s is not None else audio.shape[1]
-    audio = audio[:, s_idx:max(s_idx + 16, min(e_idx, audio.shape[1]))]
+    # Optional beat-synced or transient-detected breakbeat slicing
+    if "slice_index" in p:
+        idx = int(p["slice_index"])
+        if p.get("auto_slice", False):
+            import librosa
+            mono = 0.5 * (audio[0] + audio[1])
+            onsets = librosa.onset.onset_detect(y=mono, sr=sr, units="samples", backtrack=True)
+            bounds = [0] + [int(o) for o in onsets if o > 0] + [audio.shape[1]]
+            s_i = idx % max(1, len(bounds) - 1)
+            audio = audio[:, bounds[s_i]:max(bounds[s_i] + 64, bounds[s_i + 1])]
+        else:
+            n_slices = max(1, int(p.get("slice_count", 16)))
+            step = max(64, audio.shape[1] // n_slices)
+            s_i = idx % n_slices
+            audio = audio[:, s_i * step:min(audio.shape[1], (s_i + 1) * step)]
+    else:
+        # Optional manual slice/trim
+        start_s = float(p.get("start_sec", 0.0))
+        end_s = p.get("end_sec", None)
+        s_idx = max(0, int(start_s * sr))
+        e_idx = int(end_s * sr) if end_s is not None else audio.shape[1]
+        audio = audio[:, s_idx:max(s_idx + 16, min(e_idx, audio.shape[1]))]
 
     if p.get("reverse", False):
         audio = audio[:, ::-1].copy()
