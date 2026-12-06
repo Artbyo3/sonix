@@ -283,9 +283,38 @@ def render_soundfont_track(
         else:
             pitches = parse_pitch_spec(ev.pitch, default_octave=ev.octave)
 
-        for ni, midi_note in enumerate(pitches):
-            strum_s = (ni * ev.strum_ms) / 1000.0
-            _add_note(start_s + strum_s, dur_s, midi_note, vel)
+        stutter_n = max(1, int(getattr(ev, "stutter", 1)))
+        sub_dur = dur_s / stutter_n
+        for st_i in range(stutter_n):
+            for ni, midi_note in enumerate(pitches):
+                strum_s = (ni * ev.strum_ms) / 1000.0
+                _add_note(start_s + st_i * sub_dur + strum_s, sub_dur * 0.95 if stutter_n > 1 else dur_s, midi_note, vel)
+
+    # 3. MIDI CC11 (Expression) and CC1 (Modulation) swells from track.automation
+    if not is_drum and track.automation:
+        cc_map = {"expression": 11, "modulation": 1}
+        for lane in track.automation:
+            if lane.param not in cc_map or not lane.points:
+                continue
+            cc_num = cc_map[lane.param]
+            pts = sorted(lane.points, key=lambda pt: pt.beat)
+            beats_arr = np.array([pt.beat for pt in pts], dtype=np.float64)
+            vals_arr = np.array([pt.value for pt in pts], dtype=np.float64)
+            # Support either normalized 0..1 or MIDI 0..127 values
+            if float(np.max(vals_arr)) <= 1.05:
+                vals_arr = vals_arr * 127.0
+            start_b = float(beats_arr[0])
+            end_b = float(beats_arr[-1])
+            step_b = 0.25
+            n_steps = max(1, int(np.ceil((end_b - start_b) / step_b)) + 1)
+            last_cc = -1
+            for k in range(n_steps):
+                b = min(end_b, start_b + k * step_b)
+                val = int(np.clip(round(float(np.interp(b, beats_arr, vals_arr))), 0, 127))
+                if val != last_cc:
+                    tick = max(0, int(round(b * tpb)))
+                    events.append((tick, 0, mido.Message("control_change", channel=channel, control=cc_num, value=val, time=0)))
+                    last_cc = val
 
     if not events:
         return np.zeros((2, total_samples), dtype=np.float32)

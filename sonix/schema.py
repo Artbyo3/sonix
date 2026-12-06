@@ -37,8 +37,27 @@ class AutomationPoint(BaseModel):
 
 
 class AutomationLane(BaseModel):
-    param: Literal["volume_db", "pan", "lowpass_hz", "highpass_hz"]
+    param: Literal["volume_db", "pan", "lowpass_hz", "highpass_hz", "expression", "modulation"]
     points: List[AutomationPoint] = Field(default_factory=list)
+
+
+class AudioClipSpec(BaseModel):
+    """A timeline audio clip (vocal chop, foley, loop, riser) placed directly on a DAW track."""
+    path: str = Field(..., description="Path to audio file (WAV/MP3/FLAC/OGG)")
+    beat: float = Field(0.0, ge=0.0, description="Start position in beats")
+    duration_beats: Optional[float] = Field(None, gt=0.0, description="Optional target duration in beats (truncates or sets rewind length)")
+    start_sec: float = Field(0.0, ge=0.0, description="Trim start inside source audio in seconds")
+    end_sec: Optional[float] = Field(None, description="Optional trim end inside source audio in seconds")
+    gain_db: float = 0.0
+    pan: float = Field(0.0, ge=-1.0, le=1.0)
+    pitch_semitones: float = 0.0
+    trim_silence: bool = Field(False, description="Auto-trim leading/trailing silence before placement")
+    trim_db: float = Field(34.0, description="Silence threshold in dB below peak when trim_silence=True")
+    normalize_rms_db: Optional[float] = Field(None, description="Normalize clip RMS to target dBFS (e.g. -14.0 for vocals)")
+    fade_ms: float = Field(6.0, ge=0.0, description="Edge fade-in/out in ms to prevent clicks")
+    reverse: bool = False
+    time_rewind: bool = Field(False, description="Accelerating varispeed reverse tape-rewind effect")
+    rewind_speed_curve: float = Field(1.45, ge=0.5, le=4.0, description="Speed acceleration exponent when time_rewind=True")
 
 
 class NoteEvent(BaseModel):
@@ -55,6 +74,10 @@ class NoteEvent(BaseModel):
     spread: bool = Field(False, description="Open drop-2 voicing for chords")
     inversion: int = 0
     pitch_bend_semitones: float = 0.0
+    reverse: bool = Field(False, description="Reverse this note/slice (sampler engine)")
+    slice_index: Optional[int] = Field(None, description="Breakbeat slice index (sampler engine)")
+    stutter: int = Field(1, ge=1, le=32, description="Subdivide & retrigger this note N times across its duration")
+    params: Dict[str, Any] = Field(default_factory=dict, description="Per-note override parameters")
 
 
 class PatternStepSpec(BaseModel):
@@ -89,6 +112,7 @@ class TrackSpec(BaseModel):
     instrument: InstrumentSpec = Field(default_factory=InstrumentSpec)
     notes: List[NoteEvent] = Field(default_factory=list)
     patterns: List[PatternStepSpec] = Field(default_factory=list)
+    clips: List[AudioClipSpec] = Field(default_factory=list, description="Timeline audio clips (vocals, loops, foley)")
     volume_db: float = 0.0
     pan: float = Field(0.0, ge=-1.0, le=1.0)
     mute: bool = False

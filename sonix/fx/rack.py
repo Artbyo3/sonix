@@ -389,21 +389,46 @@ def apply_fx_chain(audio: np.ndarray, sr: int, fx_list: List[FxUnitSpec], bpm: f
             )
         elif t == "tape_stop":
             _flush_board()
-            cur = _apply_tape_stop(
-                cur, sr, bpm,
-                at_beat=float(p.get("at_beat", 0.0)),
-                duration_sec=float(p.get("duration_sec", 0.4)),
-            )
+            triggers = p.get("triggers")
+            if isinstance(triggers, list) and triggers:
+                for trig in triggers:
+                    tb = float(trig.get("beat", trig.get("at_beat", 0.0)))
+                    td = float(trig.get("duration_sec", float(trig.get("duration_beats", 1.0)) * (60.0 / bpm)))
+                    cur = _apply_tape_stop(cur, sr, bpm, at_beat=tb, duration_sec=td)
+            else:
+                td = float(p.get("duration_sec", float(p.get("duration_beats", 0.0)) * (60.0 / bpm) if "duration_beats" in p else 0.4))
+                cur = _apply_tape_stop(
+                    cur, sr, bpm,
+                    at_beat=float(p.get("at_beat", p.get("beat", 0.0))),
+                    duration_sec=td,
+                )
         elif t == "time_rewind":
             _flush_board()
-            cur = _apply_time_rewind(
-                cur, sr, bpm,
-                at_beat=float(p.get("at_beat", 8.0)),
-                scrub_sec=float(p.get("scrub_sec", 4.0)),
-                duration_sec=float(p.get("duration_sec", 1.8)),
-                max_speed=float(p.get("max_speed", 4.2)),
-                clock_ticks=bool(p.get("clock_ticks", True)),
-            )
+            triggers = p.get("triggers")
+            if isinstance(triggers, list) and triggers:
+                for trig in triggers:
+                    tb = float(trig.get("beat", trig.get("at_beat", 8.0)))
+                    dur_s = float(trig.get("duration_sec", float(trig.get("duration_beats", 4.0)) * (60.0 / bpm)))
+                    scrub_s = float(trig.get("scrub_sec", float(trig.get("scrub_beats", 8.0)) * (60.0 / bpm)))
+                    cur = _apply_time_rewind(
+                        cur, sr, bpm,
+                        at_beat=tb,
+                        scrub_sec=scrub_s,
+                        duration_sec=dur_s,
+                        max_speed=float(trig.get("max_speed", p.get("max_speed", 4.2))),
+                        clock_ticks=bool(trig.get("clock_ticks", p.get("clock_ticks", True))),
+                    )
+            else:
+                dur_s = float(p.get("duration_sec", float(p.get("duration_beats", 0.0)) * (60.0 / bpm) if "duration_beats" in p else 1.8))
+                scrub_s = float(p.get("scrub_sec", float(p.get("scrub_beats", 0.0)) * (60.0 / bpm) if "scrub_beats" in p else 4.0))
+                cur = _apply_time_rewind(
+                    cur, sr, bpm,
+                    at_beat=float(p.get("at_beat", p.get("beat", 8.0))),
+                    scrub_sec=scrub_s,
+                    duration_sec=dur_s,
+                    max_speed=float(p.get("max_speed", 4.2)),
+                    clock_ticks=bool(p.get("clock_ticks", True)),
+                )
 
     _flush_board()
     return cur.astype(np.float32)

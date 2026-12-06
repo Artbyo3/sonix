@@ -29,7 +29,12 @@ def _load_spec_file(path: str | Path) -> Dict[str, Any]:
 def cmd_render(args: argparse.Namespace) -> None:
     data = _load_spec_file(args.spec)
     project = MusicProjectSpec.model_validate(data)
-    master, stems = render_project(project)
+    cache_dir = None
+    if getattr(args, "cache_dir", None):
+        cache_dir = Path(args.cache_dir)
+    elif getattr(args, "cache", False):
+        cache_dir = Path(args.spec).resolve().parent / ".sonix_cache"
+    master, stems = render_project(project, cache_dir=cache_dir)
 
     out_path = export_audio(master, project.sample_rate, args.output)
     result: Dict[str, Any] = {
@@ -174,6 +179,8 @@ def main() -> None:
     p_ren.add_argument("--stems", help="Optional directory to export individual track & bus stems")
     p_ren.add_argument("--midi", help="Optional path to export project MIDI (.mid)")
     p_ren.add_argument("--analyze", action="store_true", help="Include JSON audio diagnostics in output")
+    p_ren.add_argument("--cache", action="store_true", help="Cache per-track rendered stems in .sonix_cache for instant iterative tweaks")
+    p_ren.add_argument("--cache-dir", help="Custom directory for per-track stem cache")
     p_ren.set_defaults(func=cmd_render)
 
     p_sfx = sub.add_parser("sfx", help="Render SFX from a spec YAML/JSON or quick archetype name")
