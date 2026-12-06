@@ -90,6 +90,41 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
             "open lowpass filters, lift hats/leads, or boost 3 kHz."
         )
 
+    # Musical variety & structure diagnostics (section dynamic contrast + window self-similarity)
+    section_contrast_db = 0.0
+    repetition_score = 0.0
+    win_n = int(4.0 * sr)
+    if n >= win_n * 3 and peak > 0.05:
+        n_wins = n // win_n
+        win_rms_db: List[float] = []
+        win_specs: List[np.ndarray] = []
+        for wi in range(n_wins):
+            seg = mono[wi * win_n : (wi + 1) * win_n]
+            w_rms = float(np.sqrt(np.mean(seg ** 2))) + 1e-9
+            if w_rms > 1e-4:
+                win_rms_db.append(20.0 * float(np.log10(w_rms)))
+                # Coarse 32-bin log-spectral fingerprint per 4s window
+                w_mag = np.abs(np.fft.rfft(seg))
+                bins = np.array_split(w_mag[: min(len(w_mag), 4096)], 32)
+                fp = np.array([float(np.mean(b)) for b in bins], dtype=np.float64)
+                fp /= float(np.linalg.norm(fp)) + 1e-12
+                win_specs.append(fp)
+        if len(win_rms_db) >= 3:
+            section_contrast_db = round(float(max(win_rms_db) - min(win_rms_db)), 2)
+            if section_contrast_db < 2.2:
+                warnings.append(
+                    f"flat_dynamics: Section energy barely changes ({section_contrast_db} dB contrast); "
+                    "add intro/breakdown contrast or track dropouts."
+                )
+        if len(win_specs) >= 4:
+            sims = [float(np.dot(win_specs[i], win_specs[i + 1])) for i in range(len(win_specs) - 1)]
+            repetition_score = round(float(np.mean(sims)), 3)
+            if repetition_score > 0.985 and section_contrast_db < 4.0:
+                warnings.append(
+                    f"repetitive_structure: Very high bar-to-bar similarity ({repetition_score}); "
+                    "add drum variation/fill_every_bars, counter-melody, or section changes."
+                )
+
     return {
         "duration_sec": dur_sec,
         "sample_rate": sr,
@@ -100,6 +135,8 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
         "clipped_samples": clipped_samples,
         "stereo_correlation": phase_corr,
         "stereo_width_ratio": stereo_width_ratio,
+        "section_contrast_db": section_contrast_db,
+        "repetition_score": repetition_score,
         "spectral_balance_pct": bands_pct,
         "warnings": warnings,
         "status": "ok" if not warnings else "needs_attention",

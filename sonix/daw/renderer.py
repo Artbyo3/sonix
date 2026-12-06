@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import soundfile as sf
 
-from ..schema import AudioClipSpec, MusicProjectSpec, NoteEvent, SequenceBlockSpec, TrackSpec, SfxAssetSpec
+from ..schema import AudioClipSpec, InstrumentSpec, MusicProjectSpec, NoteEvent, PatternStepSpec, SequenceBlockSpec, TrackSpec, SfxAssetSpec
 from ..theory import beat_to_sec, bpm_at_beat, humanize_timing_and_velocity, note_to_midi, parse_pitch_spec, parse_sequence_string
 from ..engines.synth import render_synth_note, _dynamic_lowpass
 from ..engines.drums import render_drum_hit
@@ -267,6 +267,78 @@ def _render_clip_audio(clip: AudioClipSpec, sr: int, bpm: float) -> np.ndarray:
     return audio.astype(np.float32)
 
 
+def _expand_drum_variations(patterns: List[PatternStepSpec], seed: int) -> List[PatternStepSpec]:
+    """Expand pattern variation & fill_every_bars into concrete non-repetitive per-repeat patterns."""
+    if not any(p.variation > 0.0 or p.fill_every_bars > 0 for p in patterns):
+        return patterns
+    rng = np.random.default_rng(seed + 7919)
+    out: List[PatternStepSpec] = []
+    for pat in patterns:
+        if pat.variation <= 0.0 and pat.fill_every_bars <= 0:
+            out.append(pat)
+            continue
+        step_beats = 1.0 / max(0.25, pat.steps_per_beat)
+        pat_beats = len(pat.pattern) * step_beats
+        for rep in range(max(1, pat.repeat)):
+            chars = list(pat.pattern)
+            rep_start = pat.start_beat + rep * pat_beats
+            # Subtle organic variation on repeats after the first bar
+            if pat.variation > 0.0 and rep > 0:
+                for i, ch in enumerate(chars):
+                    if ch == "." and rng.random() < pat.variation * 0.14:
+                        chars[i] = "g"
+                    elif ch == "g" and rng.random() < pat.variation * 0.35:
+                        chars[i] = "." if rng.random() < 0.5 else "o"
+                    elif ch == "x" and rng.random() < pat.variation * 0.18:
+                        chars[i] = "X" if rng.random() < 0.5 else "o"
+            # Automatic pickup fill on the final beat of every Nth bar
+            if pat.fill_every_bars > 0:
+                end_bar = int(round((rep_start + pat_beats) / 4.0))
+                if end_bar > 0 and (end_bar % pat.fill_every_bars == 0):
+                    tail_steps = min(len(chars), max(2, int(round(pat.steps_per_beat))))
+                    d = pat.drum.lower()
+                    if d in ("snare", "sd", "tom_low", "tom_mid", "tom_high", "rim"):
+                        fill_seq = ["g", "x", "o", "X"] if tail_steps >= 4 else ["x", "X"]
+                        for k in range(tail_steps):
+                            chars[-tail_steps + k] = fill_seq[k % len(fill_seq)]
+                    elif d in ("hihat_closed", "hh", "ch"):
+                        for k in range(tail_steps):
+                            chars[-tail_steps + k] = "x" if k % 2 == 0 else "o"
+            out.append(pat.model_copy(update={
+                "pattern": "".join(chars),
+                "start_beat": rep_start,
+                "repeat": 1,
+                "variation": 0.0,
+                "fill_every_bars": 0,
+            }))
+    return out
+
+
+def _apply_dropouts(audio: np.ndarray, sr: int, bpm: float, dropouts: List[List[float]], tempo_map: Optional[List] = None) -> np.ndarray:
+    """Apply clean pocket-silence dropout windows [[start_beat, end_beat], ...] with 10ms anti-click fades."""
+    if not dropouts:
+        return audio
+    out = audio.copy()
+    n = out.shape[1]
+    fade = min(int(0.010 * sr), 512)
+    for win in dropouts:
+        if len(win) < 2:
+            continue
+        s_idx = max(0, int(round(beat_to_sec(float(win[0]), bpm, tempo_map) * sr)))
+        e_idx = min(n, int(round(beat_to_sec(float(win[1]), bpm, tempo_map) * sr)))
+        if e_idx <= s_idx:
+            continue
+        f = min(fade, (e_idx - s_idx) // 2)
+        if f > 2:
+            out[:, s_idx:s_idx + f] *= np.linspace(1.0, 0.0, f, dtype=np.float32)[None, :]
+            out[:, e_idx - f:e_idx] *= np.linspace(0.0, 1.0, f, dtype=np.float32)[None, :]
+            if e_idx - f > s_idx + f:
+                out[:, s_idx + f:e_idx - f] = 0.0
+        else:
+            out[:, s_idx:e_idx] = 0.0
+    return out
+
+
 def _render_track_dry(
     track: TrackSpec,
     total_samples: int,
@@ -275,7 +347,40 @@ def _render_track_dry(
     rng: np.random.Generator,
     tempo_map: Optional[List] = None,
 ) -> np.ndarray:
-    """Render all notes, patterns, and audio clips for a single track into a stereo (2, total_samples) buffer."""
+    """Render all notes, patterns, layers, and audio clips for a single track into a stereo (2, total_samples) buffer."""
+    # Expand organic drum pattern variations & fills before rendering
+    if track.patterns and any(p.variation > 0.0 or p.fill_every_bars > 0 for p in track.patterns):
+        track = track.model_copy(update={"patterns": _expand_drum_variations(track.patterns, int(rng.integers(0, 1_000_000)))})
+
+    # Native Multi-Engine Instrument Layering (custom hybrid instruments!)
+    if track.instrument.layers:
+        buf = np.zeros((2, total_samples), dtype=np.float32)
+        for li, layer in enumerate(track.instrument.layers):
+            layer_notes = track.notes
+            if layer.octave_shift != 0 and layer_notes:
+                layer_notes = [n.model_copy(update={"octave": n.octave + layer.octave_shift}) for n in layer_notes]
+            l_params = dict(layer.params)
+            if abs(layer.detune_cents) > 1e-3:
+                l_params["detune_cents"] = float(l_params.get("detune_cents", 0.0)) + layer.detune_cents
+            sub_inst = InstrumentSpec(
+                engine=layer.engine,
+                preset=layer.preset,
+                params=l_params,
+                soundfont_path=layer.soundfont_path or track.instrument.soundfont_path,
+                sample_path=layer.sample_path or track.instrument.sample_path,
+                root_note=layer.root_note,
+            )
+            sub_track = track.model_copy(update={
+                "instrument": sub_inst,
+                "notes": layer_notes,
+                "clips": track.clips if li == 0 else [],
+            })
+            l_rng = np.random.default_rng(int(rng.integers(0, 2**31 - 1)))
+            l_buf = _render_track_dry(sub_track, total_samples, sr, bpm, l_rng, tempo_map=tempo_map)
+            l_gain = float(10.0 ** (layer.gain_db / 20.0))
+            buf += _apply_pan(l_buf * l_gain, layer.pan)
+        return buf
+
     inst = track.instrument
     if inst.engine == "soundfont":
         buf = render_soundfont_track(track, total_samples, sr, bpm, rng, tempo_map=tempo_map)
@@ -500,6 +605,8 @@ def render_project(
         dry = _render_track_dry(tr, total_samples, sr, bpm, tr_rng, tempo_map=tempo_map)
         wet = apply_fx_chain(dry, sr, tr.fx, bpm=bpm)
         wet = _apply_automation(wet, sr, bpm, tr)
+        if tr.dropouts:
+            wet = _apply_dropouts(wet, sr, bpm, tr.dropouts, tempo_map=tempo_map)
         if cache_file is not None:
             tmp = cache_file.with_suffix(".tmp.npy")
             np.save(str(tmp), wet)

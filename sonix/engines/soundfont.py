@@ -167,29 +167,56 @@ def _fluidsynth_install_hint() -> str:
     return "Re-run `sonix setup-soundfont` or install FluidSynth from https://github.com/FluidSynth/fluidsynth/releases"
 
 
+def _resolve_soundfont_path(sf_spec: Optional[str]) -> Optional[Path]:
+    """Resolve explicit path or friendly SoundFont alias ('musescore', 'generaluser', filename in ~/.sonix/soundfonts)."""
+    if not sf_spec:
+        return find_default_soundfont()
+    low = sf_spec.lower().strip()
+    sf_dir = SONIX_HOME / "soundfonts"
+    if low in ("musescore", "hq", "musescore_general"):
+        cand = sf_dir / "MuseScore_General.sf3"
+        return cand if cand.exists() else find_default_soundfont()
+    if low in ("generaluser", "lite", "gm"):
+        cand = sf_dir / "GeneralUser_GS.sf2"
+        return cand if cand.exists() else find_default_soundfont()
+    p = Path(sf_spec)
+    if p.exists():
+        return p
+    cand = sf_dir / sf_spec
+    if cand.exists():
+        return cand
+    return p
+
+
 def preflight_soundfont(tracks: List[TrackSpec]) -> None:
-    """Fail fast before rendering if any soundfont track lacks FluidSynth or a SoundFont file."""
-    sf_tracks = [t for t in tracks if t.instrument.engine == "soundfont"]
-    if not sf_tracks:
+    """Fail fast before rendering if any soundfont track (or layer) lacks FluidSynth or a SoundFont file."""
+    sf_specs: List[Tuple[str, Optional[str]]] = []
+    for t in tracks:
+        if t.instrument.layers:
+            for lyr in t.instrument.layers:
+                if lyr.engine == "soundfont":
+                    sf_specs.append((t.name, lyr.soundfont_path or t.instrument.soundfont_path))
+        elif t.instrument.engine == "soundfont":
+            sf_specs.append((t.name, t.instrument.soundfont_path))
+    if not sf_specs:
         return
     if find_fluidsynth() is None:
         raise RuntimeError(
             "FluidSynth binary not found (required by soundfont tracks: "
-            + ", ".join(t.name for t in sf_tracks)
+            + ", ".join(sorted(set(n for n, _ in sf_specs)))
             + f"). Install FluidSynth first: {_fluidsynth_install_hint()}"
         )
-    default_sf = find_default_soundfont()
-    for t in sf_tracks:
-        sf_path = Path(t.instrument.soundfont_path) if t.instrument.soundfont_path else default_sf
+    for t_name, sf_spec in sf_specs:
+        sf_path = _resolve_soundfont_path(sf_spec)
         if sf_path is None or not sf_path.exists():
             raise RuntimeError(
-                f"SoundFont file not found for track {t.name!r}. "
-                "Run `sonix setup-soundfont` (or `sonix setup-soundfont --hq`) first."
+                f"SoundFont file not found for track {t_name!r}. "
+                "Run `sonix setup-soundfont` first."
             )
 
 
-def setup_soundfont_and_fluidsynth(hq: bool = False) -> Dict[str, object]:
-    """Download FluidSynth (Windows x64 if missing) and GeneralUser GS (or --hq MuseScore General) SoundFont into ~/.sonix."""
+def setup_soundfont_and_fluidsynth(hq: bool = True) -> Dict[str, object]:
+    """Download FluidSynth (Windows x64 if missing) and MuseScore General HQ (or --lite GeneralUser GS) SoundFont."""
     import sys
 
     SONIX_HOME.mkdir(parents=True, exist_ok=True)
@@ -248,9 +275,9 @@ def render_soundfont_track(
         raise RuntimeError("FluidSynth not found. Run `sonix setup-soundfont` first.")
 
     inst = track.instrument
-    sf_path = Path(inst.soundfont_path) if inst.soundfont_path else find_default_soundfont()
+    sf_path = _resolve_soundfont_path(inst.soundfont_path)
     if sf_path is None or not sf_path.exists():
-        raise RuntimeError("No SoundFont (.sf2) found. Run `sonix setup-soundfont` first.")
+        raise RuntimeError("No SoundFont (.sf2/.sf3) found. Run `sonix setup-soundfont` first.")
 
     preset_name = inst.preset.lower().strip()
     if preset_name in SOUNDFONT_INSTRUMENTS:
@@ -368,6 +395,25 @@ def render_soundfont_track(
                     tick = max(0, int(round(b * tpb)))
                     events.append((tick, 0, mido.Message("control_change", channel=channel, control=cc_num, value=val, time=0)))
                     last_cc = val
+
+    # 3b. Automatic human phrasing (CC11 breath swell + delayed CC1 vibrato on sustained notes)
+    if not is_drum and getattr(track, "auto_expression", False):
+        has_expr = any(l.param == "expression" for l in track.automation)
+        has_mod = any(l.param == "modulation" for l in track.automation)
+        for ev in track.notes:
+            s_tick = max(0, int(round(ev.beat * tpb)))
+            dur_ticks = max(24, int(round(ev.duration * tpb)))
+            if not has_expr and ev.duration >= 0.75:
+                # Natural phrase arc: soft breath entry -> peak at 45% -> gentle taper
+                events.append((s_tick, 0, mido.Message("control_change", channel=channel, control=11, value=92, time=0)))
+                events.append((s_tick + int(dur_ticks * 0.45), 0, mido.Message("control_change", channel=channel, control=11, value=120, time=0)))
+                events.append((s_tick + int(dur_ticks * 0.88), 0, mido.Message("control_change", channel=channel, control=11, value=86, time=0)))
+            if not has_mod and ev.duration >= 1.0:
+                # Delayed vibrato: 0 on attack, blooms after ~35% of note duration
+                events.append((s_tick, 0, mido.Message("control_change", channel=channel, control=1, value=0, time=0)))
+                events.append((s_tick + int(dur_ticks * 0.35), 0, mido.Message("control_change", channel=channel, control=1, value=38, time=0)))
+                events.append((s_tick + int(dur_ticks * 0.72), 0, mido.Message("control_change", channel=channel, control=1, value=58, time=0)))
+                events.append((s_tick + dur_ticks, 0, mido.Message("control_change", channel=channel, control=1, value=0, time=0)))
 
     # 4. MIDI tempo map meta-messages (ritardando / accelerando / BPM switches)
     if tempo_map:

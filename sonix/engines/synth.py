@@ -503,6 +503,51 @@ def _synth_additive(
     return stereo
 
 
+def _synth_modal(
+    freq: float,
+    dur_sec: float,
+    vel: float,
+    sr: int,
+    p: Dict[str, Any],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Physical Modal Resonator (handpan, crystal bowls, kalimba, glass marimba, bells)."""
+    release = float(p.get("release", 1.8))
+    n = max(64, int((dur_sec + release) * sr))
+    t = np.arange(n, dtype=np.float64) / sr
+    ratios = p.get("mode_ratios", [1.0, 2.0, 3.0, 4.18, 5.42])
+    amps = p.get("mode_amps", [1.0, 0.55, 0.28, 0.14, 0.08])
+    decays = p.get("mode_decays", [1.6, 0.95, 0.55, 0.30, 0.18])
+    brightness = float(p.get("brightness", 0.7))
+    mallet_ms = float(p.get("mallet_ms", 6.0))
+
+    stereo = np.zeros((2, n), dtype=np.float32)
+    attack_env = 1.0 - np.exp(-t / max(0.0005, mallet_ms / 1000.0))
+
+    for idx, (r, a, d) in enumerate(zip(ratios, amps, decays)):
+        f_mode = freq * float(r)
+        if f_mode > sr * 0.45:
+            continue
+        det = rng.uniform(-0.45, 0.45) * (1.0 + 0.2 * idx)
+        ph = rng.random() * 2.0 * np.pi
+        decay_t = max(0.04, float(d) * (0.65 + 0.5 * vel))
+        env_m = attack_env * np.exp(-t / decay_t)
+        gain_m = float(a) * (brightness ** idx)
+        stereo[0] += (gain_m * env_m * np.sin(2.0 * np.pi * (f_mode + det) * t + ph)).astype(np.float32)
+        stereo[1] += (gain_m * env_m * np.sin(2.0 * np.pi * (f_mode - det) * t + ph + 0.35)).astype(np.float32)
+
+    click_len = min(n, int(0.018 * sr))
+    if click_len > 8:
+        tc = np.arange(click_len, dtype=np.float64) / sr
+        noise = rng.normal(0.0, 1.0, click_len) * np.exp(-tc / 0.003) * 0.18 * brightness
+        stereo[0, :click_len] += noise.astype(np.float32)
+        stereo[1, :click_len] += (noise * 0.9).astype(np.float32)
+
+    peak = float(np.max(np.abs(stereo))) + 1e-6
+    stereo = (stereo / max(1.0, peak * 1.15)) * float(0.25 + 0.75 * vel)
+    return stereo.astype(np.float32)
+
+
 # Studio-tuned preset library across genres
 SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
     # Keys & Pianos
@@ -663,6 +708,46 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
         "attack": 0.35, "decay": 0.5, "sustain": 0.85, "release": 1.1,
         "cutoff_hz": 1400.0, "filter_env_hz": 900.0, "resonance": 0.22, "drive": 1.15,
     },
+    # Physical modeling & Modal resonator presets (organic non-GM timbres)
+    "koto_plucked": {
+        "mode": "physical", "damping": 0.9945, "brightness": 0.78, "pick_pos": 0.14, "release": 0.8,
+    },
+    "electric_plucked": {
+        "mode": "physical", "damping": 0.9972, "brightness": 0.72, "pick_pos": 0.18, "release": 1.1,
+    },
+    "plucked_upright": {
+        "mode": "physical", "damping": 0.9935, "brightness": 0.36, "pick_pos": 0.35, "release": 0.7,
+    },
+    "handpan": {
+        "mode": "modal", "mode_ratios": [1.0, 2.0, 3.0, 4.02, 5.1],
+        "mode_amps": [1.0, 0.62, 0.32, 0.12, 0.06],
+        "mode_decays": [1.9, 1.2, 0.65, 0.35, 0.18],
+        "brightness": 0.78, "mallet_ms": 9.0, "release": 2.2,
+    },
+    "crystal_bowl": {
+        "mode": "modal", "mode_ratios": [1.0, 2.756, 5.404, 8.93],
+        "mode_amps": [1.0, 0.45, 0.20, 0.08],
+        "mode_decays": [3.2, 2.1, 1.1, 0.5],
+        "brightness": 0.82, "mallet_ms": 28.0, "release": 3.0,
+    },
+    "kalimba_modal": {
+        "mode": "modal", "mode_ratios": [1.0, 2.92, 5.85, 6.4],
+        "mode_amps": [1.0, 0.38, 0.16, 0.08],
+        "mode_decays": [0.9, 0.25, 0.09, 0.06],
+        "brightness": 0.85, "mallet_ms": 3.0, "release": 1.0,
+    },
+    "glass_lead": {
+        "mode": "subtractive", "wave": "wavetable", "wt_style": "glass", "wt_morph": 0.6,
+        "unison": 4, "detune_cents": 10.0, "stereo_spread": 0.75, "sub_mix": 0.15,
+        "attack": 0.015, "decay": 0.35, "sustain": 0.65, "release": 0.55,
+        "cutoff_hz": 2400.0, "filter_env_hz": 2800.0, "resonance": 0.22, "drive": 1.2,
+    },
+    "cyber_brass": {
+        "mode": "subtractive", "wave": "wavetable", "wt_style": "metallic", "wt_morph": 0.55,
+        "unison": 5, "detune_cents": 16.0, "stereo_spread": 0.85, "sub_mix": 0.3,
+        "attack": 0.04, "decay": 0.3, "sustain": 0.8, "release": 0.45,
+        "cutoff_hz": 900.0, "filter_env_hz": 3600.0, "resonance": 0.32, "drive": 1.55,
+    },
 }
 
 
@@ -689,6 +774,8 @@ def render_synth_note(
         return _synth_fm(freq, dur_sec, velocity, sr, cfg, rng)
     if mode == "physical":
         return _synth_physical_pluck(freq, dur_sec, velocity, sr, cfg, rng)
+    if mode == "modal":
+        return _synth_modal(freq, dur_sec, velocity, sr, cfg, rng)
     if mode == "additive":
         return _synth_additive(freq, dur_sec, velocity, sr, cfg, rng)
     return _synth_subtractive(freq, dur_sec, velocity, sr, cfg, rng)

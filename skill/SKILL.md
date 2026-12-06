@@ -9,7 +9,7 @@ description: >-
   falling back to basic Web Audio API oscillators.
 ---
 
-# Sonix — Agent-First Universal Studio Audio Engine (v0.6.0)
+# Sonix — Agent-First Universal Studio Audio Engine (v0.7.0)
 
 Never fall back to thin Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
 
@@ -19,7 +19,7 @@ Never fall back to thin Web Audio API oscillators when asked to create music, so
 # Always verify installed version at the start of a session
 sonix --version
 
-# One-time setup: FluidSynth + GeneralUser GS (add --hq for MuseScore General HQ library)
+# One-time setup: FluidSynth + MuseScore General HQ SoundFont (default; add --lite for GeneralUser GS)
 # Exits non-zero with OS install hints if FluidSynth binary is missing.
 sonix setup-soundfont
 
@@ -52,9 +52,22 @@ EOF
 chmod +x ~/.sonix/bin/fluidsynth/fluidsynth
 ```
 
-## 2. Sound → Preset Lookup Table (No Plastic Sound!)
+## 2. Infinite Custom Sound Design (NEVER Sound Like the Same Stock GM Keyboard!)
 
-Default to **`engine: soundfont`** for real acoustic, orchestral, band, and live drum instruments (rendered in native C++ FluidSynth). Use **`engine: synth`** for electronic bass/leads/cowbell/wavetables, **`engine: sampler`** for audio clips/breaks, and **`engine: sfx`** for risers/impacts/Foley.
+**STOP using the same naked GM presets on every track.** Sonix `v0.7.0` replaces external VSTs natively in its core:
+- **Multi-Engine Instrument Layering (`instrument.layers: [...]`)**: Stack any combination of `soundfont`, `synth` (wavetable, FM, physical Karplus-Strong, modal resonators), and `sampler` into brand-new custom instruments with per-layer `gain_db`, `pan`, `octave_shift`, and `detune_cents`!
+- **Physical & Modal Synthesis** (100% organic, zero GM fingerprint): `handpan`, `crystal_bowl`, `kalimba_modal`, `koto_plucked`, `electric_plucked`, `plucked_upright`, `acoustic_guitar`, `harp`, `glass_lead`, `cyber_brass`, `neuro_wobble`, `wavetable_pad`.
+- **Character & Tone-Sculpting FX**: Transform any source completely with:
+  - **`amp_sim`**: Tube overdrive + cabinet (`twin`, `marshall`, `fuzz`, `bass_8x10`, `radio`, `lo_fi`)
+  - **`tape_wobble`**: Analog cassette wow & flutter pitch drift + warm hiss
+  - **`formant_filter`**: Vocal-tract vowel resonator (`a`, `e`, `i`, `o`, `u`)
+  - **`shimmer_reverb`**: Ethereal octave-up (+12st) ambient/shoegaze reverb tail
+- **Anti-Repetition & Expressive Performance**:
+  - Set **`variation: 0.35`** and **`fill_every_bars: 4`** on drum patterns so grooves evolve organically instead of looping identically.
+  - Set **`dropouts: [[30, 32], [62, 64]]`** on tracks for instant 2-beat pocket silence before drops.
+  - Set **`auto_expression: true`** on solo/melodic `soundfont` tracks for automatic MIDI CC11 phrasing swells + delayed vibrato on held notes!
+
+### Quick Sound → Engine/Preset Starting Points (Always Layer & Sculpt!)
 
 | Sound You Want | Engine | Preset | Notes / Tip |
 |---|---|---|---|

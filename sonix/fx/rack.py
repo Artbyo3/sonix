@@ -302,6 +302,151 @@ def _apply_time_rewind(
     return out
 
 
+def _apply_amp_sim(
+    audio: np.ndarray,
+    sr: int,
+    drive: float = 0.55,
+    cabinet: str = "twin",
+    mix: float = 1.0,
+) -> np.ndarray:
+    """Tube amp overdrive + speaker cabinet tone shaping (twin, marshall, fuzz, bass_8x10, radio, lo_fi)."""
+    g = 1.0 + max(0.0, float(drive)) * 12.0
+    # Asymmetric tube soft-clipping (warm even + odd harmonics)
+    x = audio * g
+    wet = np.where(x >= 0.0, np.tanh(x), np.tanh(x * 0.85) / 0.85).astype(np.float32)
+    wet /= max(1.0, float(np.tanh(g)) * 1.1)
+
+    cab = cabinet.lower().strip()
+    if cab == "marshall":
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=95.0),
+            pb.PeakFilter(cutoff_frequency_hz=1100.0, gain_db=4.0, q=1.1),
+            pb.PeakFilter(cutoff_frequency_hz=2800.0, gain_db=3.5, q=1.4),
+            pb.LowpassFilter(cutoff_frequency_hz=4800.0),
+        ])
+    elif cab == "fuzz":
+        wet = np.clip(wet * 2.2, -0.85, 0.85).astype(np.float32)
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=110.0),
+            pb.PeakFilter(cutoff_frequency_hz=850.0, gain_db=5.0, q=0.9),
+            pb.LowpassFilter(cutoff_frequency_hz=3900.0),
+        ])
+    elif cab == "bass_8x10":
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=42.0),
+            pb.PeakFilter(cutoff_frequency_hz=180.0, gain_db=3.0, q=0.9),
+            pb.PeakFilter(cutoff_frequency_hz=750.0, gain_db=2.5, q=1.2),
+            pb.LowpassFilter(cutoff_frequency_hz=2400.0),
+        ])
+    elif cab in ("radio", "lo_fi"):
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=420.0),
+            pb.PeakFilter(cutoff_frequency_hz=1600.0, gain_db=4.5, q=1.2),
+            pb.LowpassFilter(cutoff_frequency_hz=2600.0),
+        ])
+    else:  # "twin" clean/warm sparkling American combo
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=85.0),
+            pb.PeakFilter(cutoff_frequency_hz=420.0, gain_db=-2.0, q=1.0),
+            pb.PeakFilter(cutoff_frequency_hz=2400.0, gain_db=3.0, q=1.1),
+            pb.LowpassFilter(cutoff_frequency_hz=5800.0),
+        ])
+    wet = board(wet, sr)
+    m = float(np.clip(mix, 0.0, 1.0))
+    return ((1.0 - m) * audio + m * wet).astype(np.float32)
+
+
+def _apply_tape_wobble(
+    audio: np.ndarray,
+    sr: int,
+    wow_depth: float = 0.28,
+    flutter_depth: float = 0.14,
+    wow_hz: float = 0.55,
+    flutter_hz: float = 5.6,
+    hiss: float = 0.004,
+) -> np.ndarray:
+    """Analog cassette / reel-to-reel wow & flutter pitch drift + warm hiss."""
+    n = audio.shape[1]
+    if n < 32:
+        return audio
+    t = np.arange(n, dtype=np.float64) / sr
+    # Fractional sample delay modulation (in samples)
+    max_wow_samp = float(np.clip(wow_depth, 0.0, 1.0)) * 0.0045 * sr
+    max_flut_samp = float(np.clip(flutter_depth, 0.0, 1.0)) * 0.0008 * sr
+    delay = (
+        max_wow_samp * (0.5 + 0.5 * np.sin(2.0 * np.pi * wow_hz * t))
+        + max_flut_samp * (0.5 + 0.5 * np.sin(2.0 * np.pi * flutter_hz * t + 1.1))
+    )
+    read_pos = np.clip(np.arange(n, dtype=np.float64) - delay, 0.0, n - 1.001)
+    idx0 = read_pos.astype(np.int64)
+    frac = (read_pos - idx0).astype(np.float32)
+    out = np.empty_like(audio)
+    for ch in range(audio.shape[0]):
+        s = audio[ch]
+        out[ch] = s[idx0] * (1.0 - frac) + s[np.minimum(idx0 + 1, n - 1)] * frac
+    if hiss > 1e-5:
+        rng = np.random.default_rng(1979)
+        noise = rng.normal(0.0, float(hiss), audio.shape).astype(np.float32)
+        noise = pb.Pedalboard([pb.HighpassFilter(cutoff_frequency_hz=1800.0), pb.LowpassFilter(cutoff_frequency_hz=9500.0)])(noise, sr)
+        out = out + noise
+    return out.astype(np.float32)
+
+
+_VOWEL_FORMANTS = {
+    "a": [(730.0, 6.0), (1090.0, 7.0), (2440.0, 8.0)],
+    "e": [(530.0, 6.0), (1840.0, 7.0), (2480.0, 8.0)],
+    "i": [(270.0, 6.0), (2290.0, 8.0), (3010.0, 8.0)],
+    "o": [(570.0, 6.0), (840.0, 7.0), (2410.0, 8.0)],
+    "u": [(300.0, 6.0), (870.0, 7.0), (2240.0, 8.0)],
+}
+
+
+def _apply_formant_filter(
+    audio: np.ndarray,
+    sr: int,
+    vowel: str = "a",
+    shift: float = 1.0,
+    mix: float = 0.75,
+) -> np.ndarray:
+    """Vocal-tract 3-band formant filter (a, e, i, o, u) for talking/organic synths & pads."""
+    formants = _VOWEL_FORMANTS.get(vowel.lower().strip(), _VOWEL_FORMANTS["a"])
+    wet = np.zeros_like(audio)
+    nyq = sr * 0.46
+    for f_hz, q in formants:
+        fc = float(np.clip(f_hz * shift, 120.0, nyq))
+        b, a = signal.iirpeak(fc, q, fs=sr)
+        wet[0] += signal.lfilter(b, a, audio[0]).astype(np.float32)
+        wet[1] += signal.lfilter(b, a, audio[1]).astype(np.float32)
+    wet *= 0.6
+    m = float(np.clip(mix, 0.0, 1.0))
+    return ((1.0 - m) * audio + m * wet).astype(np.float32)
+
+
+def _apply_shimmer_reverb(
+    audio: np.ndarray,
+    sr: int,
+    decay_sec: float = 3.2,
+    shimmer: float = 0.45,
+    mix: float = 0.35,
+) -> np.ndarray:
+    """Ethereal octave-up (+12 semitones) shimmer reverb for ambient, shoegaze, and cinematic tails."""
+    n = audio.shape[1]
+    base_rev = _apply_convolution_reverb(audio, sr, style="hall", decay_sec=decay_sec, damping=0.42, mix=1.0)
+    # Octave-up pitch shift via 2x resample + mirror-pad back to original length
+    half_n = max(16, n // 2)
+    up_l = np.interp(np.linspace(0, n - 1, half_n), np.arange(n), base_rev[0]).astype(np.float32)
+    up_r = np.interp(np.linspace(0, n - 1, half_n), np.arange(n), base_rev[1]).astype(np.float32)
+    up = np.zeros_like(base_rev)
+    up[0, :half_n] = up_l
+    up[1, :half_n] = up_r
+    up = pb.Pedalboard([pb.HighpassFilter(cutoff_frequency_hz=600.0), pb.LowpassFilter(cutoff_frequency_hz=9000.0)])(up, sr)
+    up_wet = _apply_convolution_reverb(up, sr, style="plate", decay_sec=decay_sec * 0.8, damping=0.35, mix=1.0)
+    sh = float(np.clip(shimmer, 0.0, 1.0))
+    wet = (1.0 - sh * 0.4) * base_rev + sh * 0.7 * up_wet
+    m = float(np.clip(mix, 0.0, 1.0))
+    return ((1.0 - m) * audio + m * wet).astype(np.float32)
+
+
 def apply_fx_chain(audio: np.ndarray, sr: int, fx_list: List[FxUnitSpec], bpm: float = 120.0) -> np.ndarray:
     """Process stereo (2, N) float32 audio through an ordered rack of C++ Pedalboard & custom FX."""
     if not fx_list:
@@ -443,6 +588,40 @@ def apply_fx_chain(audio: np.ndarray, sr: int, fx_list: List[FxUnitSpec], bpm: f
                 high_hz=float(p.get("high_hz", 2500.0)),
                 upward_db=float(p.get("upward_db", 6.0)),
                 out_gain_db=float(p.get("out_gain_db", 0.0)),
+            )
+        elif t == "amp_sim":
+            _flush_board()
+            cur = _apply_amp_sim(
+                cur, sr,
+                drive=float(p.get("drive", 0.55)),
+                cabinet=str(p.get("cabinet", "twin")),
+                mix=float(p.get("mix", 1.0)),
+            )
+        elif t == "tape_wobble":
+            _flush_board()
+            cur = _apply_tape_wobble(
+                cur, sr,
+                wow_depth=float(p.get("wow_depth", 0.28)),
+                flutter_depth=float(p.get("flutter_depth", 0.14)),
+                wow_hz=float(p.get("wow_hz", 0.55)),
+                flutter_hz=float(p.get("flutter_hz", 5.6)),
+                hiss=float(p.get("hiss", 0.004)),
+            )
+        elif t == "formant_filter":
+            _flush_board()
+            cur = _apply_formant_filter(
+                cur, sr,
+                vowel=str(p.get("vowel", "a")),
+                shift=float(p.get("shift", 1.0)),
+                mix=float(p.get("mix", 0.75)),
+            )
+        elif t == "shimmer_reverb":
+            _flush_board()
+            cur = _apply_shimmer_reverb(
+                cur, sr,
+                decay_sec=float(p.get("decay_sec", 3.2)),
+                shimmer=float(p.get("shimmer", 0.45)),
+                mix=float(p.get("mix", 0.35)),
             )
         elif t == "tape_stop":
             _flush_board()

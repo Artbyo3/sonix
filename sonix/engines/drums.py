@@ -94,6 +94,15 @@ def render_drum_hit(
     if kit in ("breakbeat", "acoustic") and v not in ("808", "cinematic_boom"):
         real_hit = _render_soundfont_drum_oneshot(v, sr, kit)
         if real_hit is not None:
+            # Round-robin micro-variation (+/-1.5% pitch & subtle tone shift) to prevent machine-gunning
+            rr_rate = float(rng.uniform(0.985, 1.015))
+            n_src = real_hit.shape[1]
+            n_rr = max(16, int(round(n_src / rr_rate)))
+            idx = np.linspace(0, n_src - 1, n_rr)
+            real_hit = np.stack([
+                np.interp(idx, np.arange(n_src), real_hit[0]),
+                np.interp(idx, np.arange(n_src), real_hit[1]),
+            ], axis=0).astype(np.float32)
             return (real_hit * vel).astype(np.float32)
 
     if v in ("kick", "bd"):

@@ -155,14 +155,16 @@ def cmd_presets(_args: argparse.Namespace) -> None:
             "compressor", "ott", "limiter", "reverb", "convolution_reverb",
             "delay", "ping_pong_delay", "chorus", "phaser",
             "saturation", "distortion", "bitcrush", "stereo_width",
-            "pitch_shift", "gain", "gate", "tape_stop", "time_rewind", "vst3",
+            "pitch_shift", "gain", "gate", "tape_stop", "time_rewind",
+            "amp_sim", "tape_wobble", "formant_filter", "shimmer_reverb", "vst3",
         ],
     }
     print(json.dumps(catalog, indent=2))
 
 
 def cmd_setup_soundfont(args: argparse.Namespace) -> None:
-    info = setup_soundfont_and_fluidsynth(hq=bool(getattr(args, "hq", False)))
+    use_hq = not bool(getattr(args, "lite", False))
+    info = setup_soundfont_and_fluidsynth(hq=use_hq)
     ok = bool(info.get("ok", False))
     print(json.dumps(info, indent=2))
     if not ok:
@@ -232,8 +234,9 @@ def main() -> None:
     p_val.add_argument("spec", help="Path to spec file")
     p_val.set_defaults(func=cmd_validate)
 
-    p_sf = sub.add_parser("setup-soundfont", help="Download FluidSynth C++ binary and GeneralUser GS (or --hq MuseScore General) SoundFont")
-    p_sf.add_argument("--hq", action="store_true", help="Download higher-detail MuseScore_General.sf3 library (~40 MB)")
+    p_sf = sub.add_parser("setup-soundfont", help="Download FluidSynth C++ binary and MuseScore General HQ SoundFont (default) or --lite GeneralUser GS")
+    p_sf.add_argument("--hq", action="store_true", help="Install MuseScore_General.sf3 HQ library (default)")
+    p_sf.add_argument("--lite", action="store_true", help="Install smaller GeneralUser_GS.sf2 library instead")
     p_sf.set_defaults(func=cmd_setup_soundfont)
 
     args = parser.parse_args()

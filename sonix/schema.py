@@ -88,14 +88,31 @@ class PatternStepSpec(BaseModel):
     start_beat: float = 0.0
     repeat: int = 1
     pitch: Optional[Union[str, int]] = None
+    variation: float = Field(0.0, ge=0.0, le=1.0, description="Organic ghost-note & accent variation across repeats (0=exact, 0.35=lively)")
+    fill_every_bars: int = Field(0, ge=0, le=32, description="Auto-insert an organic rhythmic pickup fill on the last beat of every Nth bar")
     params: Dict[str, Any] = Field(default_factory=dict)
+
+
+class InstrumentLayerSpec(BaseModel):
+    """One sub-instrument layer inside a layered custom hybrid instrument."""
+    engine: Literal["synth", "drums", "sampler", "sfx", "soundfont"] = "synth"
+    preset: str = "warm_pad"
+    gain_db: float = 0.0
+    pan: float = Field(0.0, ge=-1.0, le=1.0)
+    octave_shift: int = 0
+    detune_cents: float = 0.0
+    params: Dict[str, Any] = Field(default_factory=dict)
+    soundfont_path: Optional[str] = None
+    sample_path: Optional[str] = None
+    root_note: Union[str, int] = "C4"
 
 
 class InstrumentSpec(BaseModel):
-    """Sound source definition for a track."""
+    """Sound source definition for a track (single engine or custom multi-engine layers)."""
     engine: Literal["synth", "drums", "sampler", "sfx", "soundfont", "vst3"] = "synth"
     preset: str = "warm_pad"
     params: Dict[str, Any] = Field(default_factory=dict)
+    layers: List[InstrumentLayerSpec] = Field(default_factory=list, description="Optional multi-engine layers blended into one custom hybrid instrument")
     # For sampler engine
     sample_path: Optional[str] = None
     sample_map: Dict[str, str] = Field(default_factory=dict)
@@ -156,6 +173,8 @@ class TrackSpec(BaseModel):
     humanize_ms: float = Field(0.0, ge=0.0, description="Micro-timing humanization std-dev in ms")
     humanize_velocity: float = Field(0.0, ge=0.0, le=0.5)
     swing: float = Field(0.0, ge=0.0, le=1.0)
+    auto_expression: bool = Field(False, description="Auto-generate natural MIDI CC11 breath swells & delayed CC1 vibrato on held notes")
+    dropouts: List[List[float]] = Field(default_factory=list, description="List of [start_beat, end_beat] pocket-silence windows (e.g. [[30, 32]])")
     fx: List[FxUnitSpec] = Field(default_factory=list)
     sends: Dict[str, float] = Field(default_factory=dict, description="Bus name -> send level in dB")
     sidechain: Optional[SidechainSpec] = None
