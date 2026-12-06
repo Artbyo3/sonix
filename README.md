@@ -1,6 +1,19 @@
 # Sonix — Agent-First Universal Studio Audio Engine
 
-**Sonix** is an agent-first, zero-GUI universal studio audio engine designed to replace both a DAW (multi-track composition, sampling, mixing, mastering) and a layered SFX pipeline for AI agents—eliminating the thin, synthetic Web Audio API sound.
+**Sonix** is an agent-first, zero-GUI universal studio audio engine designed to replace both a DAW (multi-track composition, real multi-sampled instruments, audio sampling, mixing, mastering) and a layered SFX pipeline for AI agents—eliminating the thin, synthetic Web Audio API sound.
+
+## 🎧 Listen to Demos (No Install Required)
+
+Every demo below was authored declaratively by an AI agent and rendered offline at 48 kHz / 24-bit by Sonix (0% Web Audio API):
+
+| Demo | Genre / Showcase | Listen | Spec |
+| :--- | :--- | :--- | :--- |
+| **Ashes of Yesterday (Time-Loop)** | Sad orchestral epic (Steinway piano, cello, violin, horns, choir, timpani + varispeed tape-stop & backward audio rewind) | [▶ Play MP3](https://raw.githubusercontent.com/Artbyo3/sonix/main/demos/ashes_of_yesterday_timeloop.mp3) | [`ashes_of_yesterday_sad_epic.yaml`](examples/ashes_of_yesterday_sad_epic.yaml) |
+| **Crown of Embers (Real Orchestra)** | Cinematic heroic trailer anthem (real multi-sampled strings, French horns, choir, taiko, timpani, harp) | [▶ Play MP3](https://raw.githubusercontent.com/Artbyo3/sonix/main/demos/crown_of_embers_real_orchestra.mp3) | [`epic_real_orchestra.yaml`](examples/epic_real_orchestra.yaml) |
+| **Shattered Halo (Breakcore v0.2)** | 178 BPM breakcore (real acoustic power/jazz kits + 32nd snare drills, piano, strings, Reese bass, chopped vocal) | [▶ Play MP3](https://raw.githubusercontent.com/Artbyo3/sonix/main/demos/shattered_halo_breakcore_v2.mp3) | [`breakcore_v2_real_kit.yaml`](examples/breakcore_v2_real_kit.yaml) |
+| **Midnight Velvet (Lo-Fi)** | 84 BPM Lo-Fi Neo-Soul (Rhodes EP, Moog bass, acoustic guitar, lo-fi kit, convolution hall & tape delay) | [▶ Play MP3](https://raw.githubusercontent.com/Artbyo3/sonix/main/demos/midnight_velvet_lofi.mp3) | [`lofi_chill_track.yaml`](examples/lofi_chill_track.yaml) |
+| **Cinematic Trailer Hit** | 4-layer procedural SFX (sub drop, transient crack, metallic body, rumble tail + Hall IR) | [▶ Play MP3](https://raw.githubusercontent.com/Artbyo3/sonix/main/demos/sfx_cinematic_trailer_hit.mp3) | [`sfx_pack.yaml`](examples/sfx_pack.yaml) |
+| **Plasma Cannon Blast** | Multi-layer Sci-Fi SFX (FM zap + sub boom + crackle + delay) | [▶ Play MP3](https://raw.githubusercontent.com/Artbyo3/sonix/main/demos/sfx_plasma_cannon.mp3) | [`sfx_pack.yaml`](examples/sfx_pack.yaml) |
 
 ## One-Line Install
 
