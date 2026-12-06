@@ -2,7 +2,18 @@
 
 **Sonix** is an agent-first, zero-GUI universal studio audio engine designed to replace both a DAW (multi-track composition, real multi-sampled instruments, audio sampling, mixing, mastering) and a layered SFX pipeline for AI agents—eliminating the thin, synthetic Web Audio API sound.
 
-## 🎧 Listen to Demos in Browser (Zero Download / No Install)
+## One-Line Install
+
+```bash
+pip install git+https://github.com/Artbyo3/sonix.git
+sonix setup-soundfont
+```
+
+`sonix setup-soundfont` downloads the native C++ **FluidSynth** engine and the **GeneralUser GS** studio SoundFont (128 real multi-sampled acoustic/orchestral instruments + 8 real drum kits) so acoustic tracks sound real—never plastic.
+
+*(Optional: install `ffmpeg` on your PATH if you want `.mp3`/`.aac` export in addition to native 24-bit `.wav`, `.flac`, and `.ogg`.)*
+
+## Listen to Demos in Browser (Zero Download / No Install)
 
 **[▶ Open Live In-Browser Audio Player (artbyo3.github.io/sonix)](https://artbyo3.github.io/sonix/)**
 
@@ -16,17 +27,6 @@ Every demo below was authored declaratively by an AI agent and rendered offline 
 | **Midnight Velvet (Lo-Fi)** | 84 BPM Lo-Fi Neo-Soul (Rhodes EP, Moog bass, acoustic guitar, lo-fi kit, convolution hall & tape delay) | [▶ Listen](https://artbyo3.github.io/sonix/#lofi) | [`lofi_chill_track.yaml`](examples/lofi_chill_track.yaml) |
 | **Cinematic Trailer Hit** | 4-layer procedural SFX (sub drop, transient crack, metallic body, rumble tail + Hall IR) | [▶ Listen](https://artbyo3.github.io/sonix/#impact) | [`sfx_pack.yaml`](examples/sfx_pack.yaml) |
 | **Plasma Cannon Blast** | Multi-layer Sci-Fi SFX (FM zap + sub boom + crackle + delay) | [▶ Listen](https://artbyo3.github.io/sonix/#plasma) | [`sfx_pack.yaml`](examples/sfx_pack.yaml) |
-
-## One-Line Install
-
-```bash
-pip install git+https://github.com/Artbyo3/sonix.git
-sonix setup-soundfont
-```
-
-`sonix setup-soundfont` downloads the native C++ **FluidSynth** engine and the **GeneralUser GS** studio SoundFont (128 real multi-sampled acoustic/orchestral instruments + 8 real drum kits) so acoustic tracks sound real—never plastic.
-
-*(Optional: install `ffmpeg` on your PATH if you want `.mp3`/`.aac` export in addition to native 24-bit `.wav`, `.flac`, and `.ogg`.)*
 
 ### Install as an AI Agent Skill (Antigravity / Claude / Codex / Cursor)
 

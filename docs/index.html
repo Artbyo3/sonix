@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/x-icon" href="favicon.ico" />
   <title>Sonix — Agent-First Universal Studio Audio Engine Demos</title>
   <style>
     :root {
@@ -73,7 +74,7 @@
     .meta a { color: #a5b4fc; text-decoration: none; white-space: nowrap; }
     .meta a:hover { text-decoration: underline; }
     .install {
-      margin-top: 28px; padding: 14px 18px; border-radius: 12px;
+      margin-bottom: 24px; padding: 14px 18px; border-radius: 12px;
       background: var(--card); border: 1px solid var(--border); font-size: 0.85rem;
     }
     pre {
@@ -86,19 +87,19 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>🎧 Sonix Audio Showcase</h1>
+        <h1>Sonix Audio Showcase</h1>
         <div class="sub">100% agent-authored &amp; rendered offline at 48 kHz / 24-bit (0% Web Audio API). Click any track to stream.</div>
       </div>
       <a class="repo-btn" href="https://github.com/Artbyo3/sonix" target="_blank" rel="noopener">GitHub Repo ↗</a>
     </header>
-
-    <div id="list" class="list"></div>
 
     <div class="install">
       <strong>Install Sonix in two commands:</strong>
       <pre>pip install git+https://github.com/Artbyo3/sonix.git
 sonix setup-soundfont</pre>
     </div>
+
+    <div id="list" class="list"></div>
   </div>
 
   <script>
