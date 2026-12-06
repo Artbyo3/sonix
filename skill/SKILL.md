@@ -9,7 +9,7 @@ description: >-
   falling back to basic Web Audio API oscillators.
 ---
 
-# Sonix — Agent-First Universal Studio Audio Engine (v0.5.1)
+# Sonix — Agent-First Universal Studio Audio Engine (v0.6.0)
 
 Never fall back to thin Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
 
@@ -29,8 +29,8 @@ sonix presets
 # Validate a YAML/JSON spec without rendering
 sonix validate project.yaml
 
-# Render a full multi-track DAW music project + diagnostics + instant HTML player (--cache for fast tweaks)
-sonix render project.yaml -o out.wav --analyze --cache --player player.html
+# Fast 1-pass render: compact YAML + auto-balance + diagnostics + instant HTML player!
+sonix render project.yaml -o out.wav --analyze --auto-balance --cache --player player.html
 
 # Render SFX from a spec YAML or quick archetype name
 sonix sfx cinematic_impact -o ./impacts --variations 4 --analyze
@@ -72,16 +72,18 @@ Default to **`engine: soundfont`** for real acoustic, orchestral, band, and live
 | **Vocal Chops / Spoken Audio** | `sampler` | *(use `clips:`)* | Use `trim_silence`, `normalize_rms_db`, `fade_ms`, `time_rewind` |
 | **Sub Drop / Impact / Riser** | `sfx` | `bass_boom`, `cinematic_impact`, `riser` | On `sfx` tracks, `note.pitch` is the archetype name (`pitch: bass_boom`) |
 
-## 3. Core YAML Building Blocks (v0.5.x)
+## 3. Fast Compact YAML Shorthand (v0.6.0 — 75% Smaller Files, 2–3 Turn Workflow!)
 
-Copy-paste these exact field shapes (no need to inspect `schema.py`):
+**DEFAULT TO COMPACT SHORTHAND** instead of writing 200+ lines of raw `{beat, duration, pitch}` note dicts! A full 6-track song takes only **~50–70 lines** and renders cleanly on render #1 with `--auto-balance`:
+
+Token syntax: `PITCH[:DURATION][@VELOCITY][~GLIDE_MS]` · Rest: `.:DURATION` · Optional `|` bar dividers ignored.
 
 ```yaml
-# Reusable motifs (define once at project root, place anywhere with repeat/transpose/velocity_scale)
+# 1-line reusable phrases (supports strings, SequenceBlockSpec, or NoteEvent lists)
 phrases:
-  main_hook:
-  - {beat: 0.0, duration: 0.5, pitch: F#5, velocity: 0.95}
-  - {beat: 0.75, duration: 0.5, pitch: A5, velocity: 0.90}
+  keys_a: "Fmaj7:4 | G6:4 | Em7:4 | Am9:4"
+  bass_a: "F2:1 F3:0.5 F2:0.5 C3:1 F3:1 | G2:1 G3:0.5 G2:0.5 D3:1 G3:1"
+  sub_808: "F#1:1.5 F#1:1.25 F#2:1~55 F#1:0.25 | D1:1.5 D1:1 C#1:1.5"
 
 # Smooth tempo automation (ritardando / accelerando / BPM changes)
 tempo_map:
@@ -90,14 +92,21 @@ tempo_map:
 - {beat: 64, value: 76}
 
 tracks:
-- name: lead
-  instrument: {engine: synth, preset: 808_cowbell}
+- name: keys
+  instrument: {engine: soundfont, preset: dx7_ep}
+  # Place string phrases with octave / strum_ms / spread / gate overrides
   phrase_refs:
-  - {phrase: main_hook, beat: 16.0, repeat: 4, length_beats: 4.0, transpose: 0, velocity_scale: 1.0}
+  - {phrase: keys_a, beat: 0.0, repeat: 2, octave: 3, strum_ms: 18, spread: true, gate: 0.95}
+
+- name: lead
+  instrument: {engine: soundfont, preset: alto_sax}
+  # Direct compact melody: or chords: string (or list of {beat, seq, repeat, octave, strum_ms, spread})
+  melody:
+  - {beat: 16.0, seq: ".:0.5 A4:0.75 C5:0.75 E5:1.5@0.95 D5:0.75 B4:1.25 G4:1.25"}
   sidechain: {source_track: kick, amount: 0.75, attack_ms: 3.0, release_ms: 110.0}
   automation:
-  - param: lowpass_hz   # valid: volume_db, pan, lowpass_hz, highpass_hz, expression, modulation
-    points: [{beat: 0, value: 1200}, {beat: 16, value: 4200}]
+  - param: expression   # valid: volume_db, pan, lowpass_hz, highpass_hz, expression, modulation
+    points: [{beat: 16, value: 0.65}, {beat: 32, value: 0.95}]
   fx:
   - {type: ott, params: {depth: 0.4, upward_db: 5.0}}
 
@@ -111,6 +120,7 @@ master:
   target_lufs: -11.0
   true_peak_db: -0.9
   glue_compression: true
+  auto_balance: true    # automatic spectral-balance EQ guard (or pass --auto-balance)
   fx:
   - {type: tape_stop, params: {triggers: [{beat: 15.0, duration_beats: 1.0}, {beat: 93.0, duration_beats: 2.5}]}}
 ```

@@ -32,6 +32,8 @@ def _load_spec_file(path: str | Path) -> Dict[str, Any]:
 def cmd_render(args: argparse.Namespace) -> None:
     data = _load_spec_file(args.spec)
     project = MusicProjectSpec.model_validate(data)
+    if getattr(args, "auto_balance", False):
+        project.master.auto_balance = True
     cache_dir = None
     if getattr(args, "cache_dir", None):
         cache_dir = Path(args.cache_dir)
@@ -202,6 +204,7 @@ def main() -> None:
     p_ren.add_argument("--cache", action="store_true", help="Cache per-track rendered stems in .sonix_cache for instant iterative tweaks")
     p_ren.add_argument("--cache-dir", help="Custom directory for per-track stem cache")
     p_ren.add_argument("--player", help="Optional path to generate a self-contained Blob-URL HTML audio player in one shot")
+    p_ren.add_argument("--auto-balance", action="store_true", help="Enable universal mastering spectral-balance EQ guard (prevents bass-heavy or veiled mixes)")
     p_ren.set_defaults(func=cmd_render)
 
     p_sfx = sub.add_parser("sfx", help="Render SFX from a spec YAML/JSON or quick archetype name")

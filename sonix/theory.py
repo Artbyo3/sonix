@@ -229,3 +229,65 @@ def beat_to_sec(beat: float, default_bpm: float, tempo_map: Optional[List] = Non
             # Exact integral of 60 / (v0 + (v1-v0)*u) du over [0, db]
             total_sec += 60.0 * db * float(np.log(v1 / v0)) / (v1 - v0)
     return total_sec
+
+
+_SEQ_TOKEN_RE = re.compile(
+    r"^(?P<pitch>[^:@~]+)"
+    r"(?::(?P<dur>[0-9]*\.?[0-9]+))?"
+    r"(?:@(?P<vel>[0-9]*\.?[0-9]+))?"
+    r"(?:~(?P<glide>[0-9]*\.?[0-9]+))?$"
+)
+
+
+def parse_sequence_string(
+    seq: str,
+    start_beat: float = 0.0,
+    default_velocity: float = 0.82,
+    octave: int = 4,
+    strum_ms: float = 0.0,
+    spread: bool = False,
+    gate: float = 1.0,
+) -> Tuple[List[dict], float]:
+    """Parse compact musical shorthand into NoteEvent dicts + total duration in beats.
+
+    Syntax: whitespace-separated tokens (optional '|' bar dividers ignored):
+      PITCH[:DURATION][@VELOCITY][~GLIDE_MS]
+      Rest: .:DURATION (or r:DURATION / _:DURATION)
+    Examples:
+      "Fmaj7:4 | G6:4 | Em7:4 | Am9:4"
+      ".:0.5 A4:0.75 C5:0.75 E5:1.5@0.95 D5:0.75 B4:1.25"
+      "F#1:1.5 F#2:1~55 D1:1.5"
+    """
+    cursor = float(start_beat)
+    events: List[dict] = []
+    for raw in seq.replace(",", " ").split():
+        tok = raw.strip()
+        if not tok or tok == "|":
+            continue
+        m = _SEQ_TOKEN_RE.match(tok)
+        if not m:
+            raise ValueError(f"Invalid sequence token: {tok!r}")
+        pitch = m.group("pitch")
+        dur = float(m.group("dur")) if m.group("dur") else 1.0
+        if dur <= 0.0:
+            raise ValueError(f"Sequence token duration must be > 0: {tok!r}")
+        if pitch in (".", "r", "R", "_"):
+            cursor += dur
+            continue
+        vel = float(m.group("vel")) if m.group("vel") else float(default_velocity)
+        vel = max(0.01, min(1.0, vel))
+        note_dur = max(0.05, dur * float(gate))
+        ev: dict = {
+            "beat": round(cursor, 6),
+            "duration": round(note_dur, 6),
+            "pitch": pitch,
+            "velocity": vel,
+            "octave": int(octave),
+            "strum_ms": float(strum_ms),
+            "spread": bool(spread),
+        }
+        if m.group("glide"):
+            ev["params"] = {"glide_ms": float(m.group("glide"))}
+        events.append(ev)
+        cursor += dur
+    return events, round(cursor - float(start_beat), 6)

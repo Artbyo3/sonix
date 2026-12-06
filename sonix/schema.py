@@ -106,6 +106,19 @@ class InstrumentSpec(BaseModel):
     plugin_path: Optional[str] = None
 
 
+class SequenceBlockSpec(BaseModel):
+    """Compact string shorthand for chords, basslines, or melodies (e.g. 'Fmaj7:4 G6:4 | Em7:4 Am9:4')."""
+    seq: str = Field(..., description="Whitespace-separated tokens: PITCH[:DUR][@VEL][~GLIDE_MS], rests as .:DUR")
+    beat: float = Field(0.0, ge=0.0, description="Start beat")
+    repeat: int = Field(1, ge=1)
+    length_beats: Optional[float] = Field(None, gt=0.0, description="Step between repeats (defaults to sequence length)")
+    octave: int = 4
+    velocity: float = Field(0.82, ge=0.01, le=1.0)
+    strum_ms: float = Field(0.0, ge=0.0)
+    spread: bool = False
+    gate: float = Field(1.0, gt=0.05, le=1.0)
+
+
 class PhrasePlacement(BaseModel):
     """Place a reusable melodic/chord phrase from project.phrases on a track timeline."""
     phrase: str = Field(..., description="Key in project.phrases")
@@ -114,13 +127,25 @@ class PhrasePlacement(BaseModel):
     length_beats: Optional[float] = Field(None, gt=0.0, description="Step between repeats (defaults to phrase length)")
     transpose: int = Field(0, description="Semitone transposition applied to phrase notes")
     velocity_scale: float = Field(1.0, gt=0.0, le=2.0)
+    octave: Optional[int] = Field(None, description="Optional octave override for string phrases")
+    strum_ms: Optional[float] = Field(None, ge=0.0, description="Optional strum_ms override")
+    spread: Optional[bool] = Field(None, description="Optional drop-2 chord spread override")
+    gate: Optional[float] = Field(None, gt=0.05, le=1.0, description="Optional note duration gate ratio")
 
 
 class TrackSpec(BaseModel):
-    """A single DAW track with instrument, notes/patterns/phrases/clips, FX rack, sends, and automation."""
+    """A single DAW track with instrument, notes/chords/melody/patterns/phrases/clips, FX rack, sends, and automation."""
     name: str
     instrument: InstrumentSpec = Field(default_factory=InstrumentSpec)
     notes: List[NoteEvent] = Field(default_factory=list)
+    chords: Optional[Union[str, SequenceBlockSpec, List[SequenceBlockSpec]]] = Field(
+        None,
+        description="Compact chord shorthand string or SequenceBlockSpec list (defaults to octave=3, strum_ms=18, spread=True, gate=0.95)",
+    )
+    melody: Optional[Union[str, SequenceBlockSpec, List[SequenceBlockSpec]]] = Field(
+        None,
+        description="Compact melody/bass shorthand string or SequenceBlockSpec list (defaults to octave=4, velocity=0.85)",
+    )
     patterns: List[PatternStepSpec] = Field(default_factory=list)
     phrase_refs: List[PhrasePlacement] = Field(default_factory=list, description="Reusable phrase placements from project.phrases")
     clips: List[AudioClipSpec] = Field(default_factory=list, description="Timeline audio clips (vocals, loops, foley)")
@@ -151,6 +176,7 @@ class MasterSpec(BaseModel):
     glue_compression: bool = True
     warmth: float = Field(0.15, ge=0.0, le=1.0, description="Subtle analog harmonic saturation")
     stereo_width: float = Field(1.05, ge=0.0, le=2.0)
+    auto_balance: bool = Field(False, description="Automatic mastering spectral balance EQ guard (prevents bass-heavy or veiled mixes)")
     fx: List[FxUnitSpec] = Field(default_factory=list)
 
 
@@ -163,7 +189,10 @@ class MusicProjectSpec(BaseModel):
     duration_beats: Optional[float] = None
     tail_seconds: float = 3.0
     seed: int = 42
-    phrases: Dict[str, List[NoteEvent]] = Field(default_factory=dict, description="Reusable note/chord phrases referenced by tracks via phrase_refs")
+    phrases: Dict[str, Union[List[NoteEvent], str, SequenceBlockSpec]] = Field(
+        default_factory=dict,
+        description="Reusable note/chord phrases (List[NoteEvent], shorthand string, or SequenceBlockSpec) referenced by tracks via phrase_refs",
+    )
     tracks: List[TrackSpec] = Field(default_factory=list)
     buses: List[SendBusSpec] = Field(default_factory=list)
     master: MasterSpec = Field(default_factory=MasterSpec)

@@ -11,6 +11,43 @@ from ..schema import FxUnitSpec
 from .rack import apply_fx_chain, apply_stereo_width, _apply_tape_saturation
 
 
+def _apply_auto_balance(audio: np.ndarray, sr: int) -> np.ndarray:
+    """Gentle, universal mastering spectral-balance guard (prevents bass-heavy, boxy, or veiled mixes in 1 render)."""
+    cur = audio
+    for _ in range(2):
+        mono = 0.5 * (cur[0].astype(np.float64) + cur[1].astype(np.float64))
+        spec = np.abs(np.fft.rfft(mono)) ** 2
+        freqs = np.fft.rfftfreq(len(mono), d=1.0 / sr)
+        total = float(np.sum(spec)) + 1e-12
+
+        def _pct(lo: float, hi: float) -> float:
+            return 100.0 * float(np.sum(spec[(freqs >= lo) & (freqs < hi)])) / total
+
+        bass_pct = _pct(60.0, 250.0)
+        low_mid_pct = _pct(250.0, 500.0)
+        upper_mid_pct = _pct(2000.0, 4000.0)
+        pres_pct = upper_mid_pct + _pct(4000.0, 6000.0)
+
+        filters = []
+        if bass_pct > 44.0:
+            cut_db = -min(5.5, (bass_pct - 40.0) * 0.30)
+            filters.append(pb.PeakFilter(cutoff_frequency_hz=130.0, gain_db=cut_db, q=0.82))
+        if low_mid_pct > 34.0:
+            cut_db = -min(4.5, (low_mid_pct - 30.0) * 0.25)
+            filters.append(pb.PeakFilter(cutoff_frequency_hz=340.0, gain_db=cut_db, q=1.0))
+        if pres_pct < 2.8:
+            boost_db = min(4.5, (3.4 - pres_pct) * 1.15)
+            filters.append(pb.HighShelfFilter(cutoff_frequency_hz=2600.0, gain_db=boost_db))
+        elif upper_mid_pct > 25.0:
+            cut_db = -min(4.0, (upper_mid_pct - 23.0) * 0.25)
+            filters.append(pb.PeakFilter(cutoff_frequency_hz=3000.0, gain_db=cut_db, q=1.1))
+
+        if not filters:
+            break
+        cur = pb.Pedalboard(filters)(cur, sr)
+    return cur.astype(np.float32)
+
+
 def master_audio(
     audio: np.ndarray,
     sr: int,
@@ -21,6 +58,7 @@ def master_audio(
     stereo_width: float = 1.05,
     extra_fx: Optional[List[FxUnitSpec]] = None,
     bpm: float = 120.0,
+    auto_balance: bool = False,
 ) -> np.ndarray:
     """Apply studio mastering chain and ITU-R BS.1770-4 LUFS loudness normalization."""
     cur = np.ascontiguousarray(audio, dtype=np.float32)
@@ -31,11 +69,13 @@ def master_audio(
     if extra_fx:
         cur = apply_fx_chain(cur, sr, extra_fx, bpm=bpm)
 
-    # 2. Subsonic rumble cleanup (28 Hz highpass) + gentle bus glue compression
+    # 2. Subsonic rumble cleanup (28 Hz highpass) + optional auto-balance + gentle bus glue compression
     pre_chain = [pb.HighpassFilter(cutoff_frequency_hz=28.0)]
     if glue_compression:
         pre_chain.append(pb.Compressor(threshold_db=-16.0, ratio=2.0, attack_ms=25.0, release_ms=160.0))
     cur = pb.Pedalboard(pre_chain)(cur, sr)
+    if auto_balance:
+        cur = _apply_auto_balance(cur, sr)
 
     # 3. Analog harmonic warmth & Mid-Side stereo enhancement
     if warmth > 0.01:

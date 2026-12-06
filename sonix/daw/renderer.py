@@ -11,8 +11,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import soundfile as sf
 
-from ..schema import AudioClipSpec, MusicProjectSpec, NoteEvent, TrackSpec, SfxAssetSpec
-from ..theory import beat_to_sec, bpm_at_beat, humanize_timing_and_velocity, note_to_midi, parse_pitch_spec
+from ..schema import AudioClipSpec, MusicProjectSpec, NoteEvent, SequenceBlockSpec, TrackSpec, SfxAssetSpec
+from ..theory import beat_to_sec, bpm_at_beat, humanize_timing_and_velocity, note_to_midi, parse_pitch_spec, parse_sequence_string
 from ..engines.synth import render_synth_note, _dynamic_lowpass
 from ..engines.drums import render_drum_hit
 from ..engines.sampler import load_audio_stereo, render_sampler_note, _pitch_shift_resample
@@ -65,18 +65,94 @@ def _apply_automation(audio: np.ndarray, sr: int, bpm: float, track: TrackSpec) 
     return cur
 
 
-def _expand_track_phrases(track: TrackSpec, phrases: Dict[str, List[NoteEvent]]) -> TrackSpec:
-    """Expand track.phrase_refs into concrete NoteEvents (with beat offset, transpose, and velocity scaling)."""
-    if not track.phrase_refs or not phrases:
+def _expand_seq_blocks(
+    field_val,
+    default_octave: int,
+    default_velocity: float,
+    default_strum_ms: float,
+    default_spread: bool,
+    default_gate: float,
+) -> List[NoteEvent]:
+    if not field_val:
+        return []
+    if isinstance(field_val, str):
+        blocks = [
+            SequenceBlockSpec(
+                seq=field_val,
+                octave=default_octave,
+                velocity=default_velocity,
+                strum_ms=default_strum_ms,
+                spread=default_spread,
+                gate=default_gate,
+            )
+        ]
+    elif isinstance(field_val, SequenceBlockSpec):
+        blocks = [field_val]
+    else:
+        blocks = list(field_val)
+
+    out: List[NoteEvent] = []
+    for blk in blocks:
+        ev_dicts, seq_len = parse_sequence_string(
+            blk.seq,
+            start_beat=0.0,
+            default_velocity=blk.velocity,
+            octave=blk.octave,
+            strum_ms=blk.strum_ms,
+            spread=blk.spread,
+            gate=blk.gate,
+        )
+        step = blk.length_beats if blk.length_beats is not None else max(seq_len, 0.25)
+        for rep in range(max(1, blk.repeat)):
+            offset = blk.beat + rep * step
+            for d in ev_dicts:
+                ev = NoteEvent.model_validate({**d, "beat": d["beat"] + offset})
+                out.append(ev)
+    return out
+
+
+def _expand_track_phrases(track: TrackSpec, phrases: Dict[str, object]) -> TrackSpec:
+    """Expand track.chords, track.melody, and track.phrase_refs into concrete NoteEvents."""
+    if not track.phrase_refs and not track.chords and not track.melody:
         return track
     extra: List[NoteEvent] = []
+    extra.extend(_expand_seq_blocks(track.chords, default_octave=3, default_velocity=0.76, default_strum_ms=18.0, default_spread=True, default_gate=0.95))
+    extra.extend(_expand_seq_blocks(track.melody, default_octave=4, default_velocity=0.85, default_strum_ms=0.0, default_spread=False, default_gate=1.0))
+
     for ref in track.phrase_refs:
-        src_notes = phrases.get(ref.phrase)
-        if not src_notes:
+        raw_phrase = phrases.get(ref.phrase)
+        if raw_phrase is None:
             raise ValueError(f"Track {track.name!r} references unknown phrase {ref.phrase!r}")
-        p_len = ref.length_beats
-        if p_len is None:
-            p_len = max((n.beat + n.duration for n in src_notes), default=4.0)
+
+        if isinstance(raw_phrase, str):
+            ev_dicts, seq_len = parse_sequence_string(
+                raw_phrase,
+                start_beat=0.0,
+                default_velocity=0.82,
+                octave=ref.octave if ref.octave is not None else 4,
+                strum_ms=ref.strum_ms if ref.strum_ms is not None else 0.0,
+                spread=ref.spread if ref.spread is not None else False,
+                gate=ref.gate if ref.gate is not None else 1.0,
+            )
+            src_notes = [NoteEvent.model_validate(d) for d in ev_dicts]
+            default_len = seq_len
+        elif isinstance(raw_phrase, SequenceBlockSpec):
+            ev_dicts, seq_len = parse_sequence_string(
+                raw_phrase.seq,
+                start_beat=0.0,
+                default_velocity=raw_phrase.velocity,
+                octave=ref.octave if ref.octave is not None else raw_phrase.octave,
+                strum_ms=ref.strum_ms if ref.strum_ms is not None else raw_phrase.strum_ms,
+                spread=ref.spread if ref.spread is not None else raw_phrase.spread,
+                gate=ref.gate if ref.gate is not None else raw_phrase.gate,
+            )
+            src_notes = [NoteEvent.model_validate(d) for d in ev_dicts]
+            default_len = raw_phrase.length_beats or seq_len
+        else:
+            src_notes = list(raw_phrase)
+            default_len = max((n.beat + n.duration for n in src_notes), default=4.0)
+
+        p_len = ref.length_beats if ref.length_beats is not None else max(default_len, 0.25)
         for rep in range(max(1, ref.repeat)):
             offset = ref.beat + rep * p_len
             for n in src_notes:
@@ -89,12 +165,21 @@ def _expand_track_phrases(track: TrackSpec, phrases: Dict[str, List[NoteEvent]])
                     else:
                         mids = parse_pitch_spec(pitch, default_octave=n.octave)
                         pitch = [m + ref.transpose for m in mids] if len(mids) > 1 else (mids[0] + ref.transpose)
-                extra.append(n.model_copy(update={
+                updates = {
                     "beat": n.beat + offset,
                     "pitch": pitch,
                     "velocity": float(np.clip(n.velocity * ref.velocity_scale, 0.01, 1.0)),
-                }))
-    return track.model_copy(update={"notes": list(track.notes) + extra, "phrase_refs": []})
+                }
+                if ref.strum_ms is not None:
+                    updates["strum_ms"] = ref.strum_ms
+                if ref.spread is not None:
+                    updates["spread"] = ref.spread
+                if ref.octave is not None and not isinstance(raw_phrase, (str, SequenceBlockSpec)):
+                    updates["octave"] = ref.octave
+                if ref.gate is not None and not isinstance(raw_phrase, (str, SequenceBlockSpec)):
+                    updates["duration"] = max(0.05, n.duration * ref.gate)
+                extra.append(n.model_copy(update=updates))
+    return track.model_copy(update={"notes": list(track.notes) + extra, "phrase_refs": [], "chords": None, "melody": None})
 
 
 def _estimate_duration_beats(project: MusicProjectSpec) -> float:
@@ -479,6 +564,7 @@ def render_project(
         stereo_width=m.stereo_width,
         extra_fx=m.fx,
         bpm=bpm,
+        auto_balance=m.auto_balance,
     )
     return mastered, stems
 
