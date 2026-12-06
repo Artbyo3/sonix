@@ -14,6 +14,7 @@ from .engines.drums import DRUM_VOICES
 from .engines.sfx import SFX_ARCHETYPES, render_sfx_asset
 from .engines.soundfont import SOUNDFONT_INSTRUMENTS, setup_soundfont_and_fluidsynth
 from .daw.renderer import render_project, export_audio
+from .daw.player import write_html_player
 from .daw.midi_io import import_midi_to_spec, export_spec_to_midi
 from .analysis.diagnostics import analyze_audio, analyze_file
 
@@ -61,6 +62,19 @@ def cmd_render(args: argparse.Namespace) -> None:
 
     if args.analyze:
         result["analysis"] = analyze_audio(master, project.sample_rate)
+
+    if getattr(args, "player", None):
+        sub_parts = [f"{project.bpm:g} BPM", f"{len(project.tracks)} Tracks"]
+        if "analysis" in result:
+            sub_parts.append(f"{result['analysis']['integrated_lufs']} LUFS")
+        p_html = write_html_player(
+            master,
+            project.sample_rate,
+            args.player,
+            title=project.name.replace("_", " ").title(),
+            subtitle=" • ".join(sub_parts),
+        )
+        result["player"] = str(p_html.resolve())
 
     print(json.dumps(result, indent=2))
 
@@ -181,6 +195,7 @@ def main() -> None:
     p_ren.add_argument("--analyze", action="store_true", help="Include JSON audio diagnostics in output")
     p_ren.add_argument("--cache", action="store_true", help="Cache per-track rendered stems in .sonix_cache for instant iterative tweaks")
     p_ren.add_argument("--cache-dir", help="Custom directory for per-track stem cache")
+    p_ren.add_argument("--player", help="Optional path to generate a self-contained Blob-URL HTML audio player in one shot")
     p_ren.set_defaults(func=cmd_render)
 
     p_sfx = sub.add_parser("sfx", help="Render SFX from a spec YAML/JSON or quick archetype name")

@@ -22,8 +22,8 @@ sonix setup-soundfont
 # Inspect all available SoundFont instruments, synth presets, drum voices, SFX archetypes, and FX units
 sonix presets
 
-# Render a full multi-track DAW music project + stems + MIDI + diagnostics (--cache for instant tweaks!)
-sonix render project.yaml -o out.wav --stems ./stems --midi out.mid --analyze --cache
+# Render a full multi-track DAW music project + diagnostics + instant HTML player (--cache for instant tweaks!)
+sonix render project.yaml -o out.wav --analyze --cache --player player.html
 
 # Render a multi-asset SFX pack or custom layered SFX spec
 sonix sfx sfx_pack.yaml -o ./sfx_out --analyze
@@ -53,7 +53,7 @@ sonix midi-import song.mid -o song.yaml
 2. **Per-Note `reverse`, `slice_index`, `stutter`, `params`**: Chop, reverse, pitch, and stutter breakbeats or synths per note on a single track.
 3. **Beat-Synced `time_rewind` & `tape_stop` Triggers**: Pass `triggers: [{beat: 92.0, duration_beats: 4.0}]` on any track, bus, or master FX rack.
 4. **Orchestral CC11 Expression Swells**: Add `automation: [{param: expression, points: [{beat: 0, value: 0.4}, {beat: 8, value: 1.0}]}]` on `soundfont` tracks.
-5. **Per-Track Stem Caching (`--cache`)**: Content-hashes each track so mixing/volume/pan tweaks or single-track edits re-render in seconds.
+5. **Per-Track Stem Caching (`--cache`) & One-Shot Player (`--player out.html`)**: Content-hashes each track so mix tweaks re-render in seconds, and `--player` builds a ready-to-embed Blob-URL waveform player in the same CLI call (no extra ffmpeg or HTML boilerplate turns).
 
 ## Agent Workflow (Render -> Listen -> Analyze -> Iterate)
 
