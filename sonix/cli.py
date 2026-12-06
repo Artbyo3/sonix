@@ -132,7 +132,7 @@ def cmd_presets(_args: argparse.Namespace) -> None:
             "compressor", "limiter", "reverb", "convolution_reverb",
             "delay", "ping_pong_delay", "chorus", "phaser",
             "saturation", "distortion", "bitcrush", "stereo_width",
-            "pitch_shift", "gain", "gate", "vst3",
+            "pitch_shift", "gain", "gate", "tape_stop", "time_rewind", "vst3",
         ],
     }
     print(json.dumps(catalog, indent=2))

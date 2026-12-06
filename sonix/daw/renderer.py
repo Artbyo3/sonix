@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -210,13 +211,24 @@ def render_project(project: MusicProjectSpec) -> Tuple[np.ndarray, Dict[str, np.
     any_solo = any(t.solo for t in project.tracks)
     active_tracks = [t for t in project.tracks if (t.solo if any_solo else not t.mute)]
 
-    # Pass 1: Render dry + per-track FX for all active tracks
-    track_buffers: Dict[str, np.ndarray] = {}
-    for tr in active_tracks:
-        dry = _render_track_dry(tr, total_samples, sr, bpm, rng)
+    # Pass 1: Render dry + per-track FX + automation in parallel across CPU cores
+    def _render_one_track(idx_tr: Tuple[int, TrackSpec]) -> Tuple[str, np.ndarray]:
+        idx, tr = idx_tr
+        tr_rng = np.random.default_rng(project.seed + idx * 1009)
+        dry = _render_track_dry(tr, total_samples, sr, bpm, tr_rng)
         wet = apply_fx_chain(dry, sr, tr.fx, bpm=bpm)
         wet = _apply_automation(wet, sr, bpm, tr)
-        track_buffers[tr.name] = wet
+        return tr.name, wet
+
+    track_buffers: Dict[str, np.ndarray] = {}
+    if len(active_tracks) > 1:
+        with ThreadPoolExecutor(max_workers=min(8, len(active_tracks))) as pool:
+            for name, buf in pool.map(_render_one_track, enumerate(active_tracks)):
+                track_buffers[name] = buf
+    else:
+        for idx, tr in enumerate(active_tracks):
+            name, buf = _render_one_track((idx, tr))
+            track_buffers[name] = buf
 
     # Pass 2: Apply sidechain ducking between tracks
     for tr in active_tracks:

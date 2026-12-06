@@ -1,0 +1,252 @@
+name: ashes_of_yesterday_sad_epic
+bpm: 72
+sample_rate: 48000
+duration_beats: 48
+tail_seconds: 4.5
+seed: 1994
+
+buses:
+  - name: cathedral_hall
+    volume_db: -3.5
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 150 }
+      - type: convolution_reverb
+        params: { style: cathedral, decay_sec: 4.0, damping: 0.52, mix: 1.0 }
+      - type: stereo_width
+        params: { width: 1.25 }
+
+tracks:
+  # 1. Intimate Steinway Grand Piano (Heart of the piece: weeping arpeggios & fragile chords)
+  - name: grand_piano
+    instrument:
+      engine: soundfont
+      preset: grand_piano
+    volume_db: 1.5
+    pan: -0.12
+    humanize_ms: 14.0
+    humanize_velocity: 0.07
+    notes:
+      # Act I: Lone fragile piano (beats 0-16) — Am9 -> Fmaj7 -> Cadd9 -> G
+      - { beat: 0.0,  duration: 3.8, pitch: ["A2", "E3", "B3"], velocity: 0.52, strum_ms: 35 }
+      - { beat: 1.0,  duration: 2.5, pitch: "C4", velocity: 0.56 }
+      - { beat: 2.0,  duration: 1.8, pitch: "E4", velocity: 0.50 }
+      - { beat: 3.0,  duration: 1.0, pitch: "B3", velocity: 0.45 }
+      - { beat: 4.0,  duration: 3.8, pitch: ["F2", "C3", "A3"], velocity: 0.52, strum_ms: 35 }
+      - { beat: 5.0,  duration: 2.5, pitch: "E4", velocity: 0.58 }
+      - { beat: 6.0,  duration: 1.8, pitch: "C4", velocity: 0.48 }
+      - { beat: 7.0,  duration: 1.0, pitch: "A3", velocity: 0.44 }
+      - { beat: 8.0,  duration: 3.8, pitch: ["C2", "G2", "E3"], velocity: 0.55, strum_ms: 35 }
+      - { beat: 9.0,  duration: 2.5, pitch: "D4", velocity: 0.58 }
+      - { beat: 10.0, duration: 1.8, pitch: "E4", velocity: 0.54 }
+      - { beat: 11.0, duration: 1.0, pitch: "G4", velocity: 0.52 }
+      - { beat: 12.0, duration: 3.8, pitch: ["G2", "D3", "B3"], velocity: 0.56, strum_ms: 35 }
+      - { beat: 13.0, duration: 2.5, pitch: "D4", velocity: 0.54 }
+      - { beat: 14.0, duration: 1.8, pitch: "B3", velocity: 0.48 }
+      - { beat: 15.0, duration: 1.0, pitch: "G3", velocity: 0.46 }
+
+      # Act II: Building emotional weight (beats 16-32) — Am -> F -> Dm9 -> E7sus4 -> E7
+      - { beat: 16.0, duration: 3.8, pitch: ["A2", "E3", "A3", "C4"], velocity: 0.68, strum_ms: 28 }
+      - { beat: 18.0, duration: 1.8, pitch: "E4", velocity: 0.64 }
+      - { beat: 20.0, duration: 3.8, pitch: ["F2", "C3", "F3", "A3"], velocity: 0.70, strum_ms: 28 }
+      - { beat: 22.0, duration: 1.8, pitch: "E4", velocity: 0.66 }
+      - { beat: 24.0, duration: 3.8, pitch: ["D2", "A2", "E3", "F3"], velocity: 0.74, strum_ms: 24 }
+      - { beat: 26.0, duration: 1.8, pitch: "A3", velocity: 0.70 }
+      - { beat: 28.0, duration: 2.0, pitch: ["E2", "B2", "E3", "A3"], velocity: 0.78, strum_ms: 22 }
+      - { beat: 30.0, duration: 2.0, pitch: ["E2", "B2", "E3", "G#3"], velocity: 0.84, strum_ms: 20 }
+
+      # Act III: Full resonant chords under the orchestra (beats 32-44)
+      - { beat: 32.0, duration: 3.8, pitch: ["F2", "C3", "A3", "E4"], velocity: 0.88, strum_ms: 18 }
+      - { beat: 36.0, duration: 3.8, pitch: ["G2", "D3", "B3", "D4"], velocity: 0.88, strum_ms: 18 }
+      - { beat: 40.0, duration: 2.0, pitch: ["A2", "E3", "C4", "E4"], velocity: 0.90, strum_ms: 18 }
+      - { beat: 42.0, duration: 2.0, pitch: ["E2", "B2", "G#3", "D4"], velocity: 0.86, strum_ms: 22 }
+
+      # Act IV: Quiet, heartbreaking final sigh (beats 44-48)
+      - { beat: 44.0, duration: 4.0, pitch: ["A2", "E3", "B3", "C4", "E4"], velocity: 0.50, strum_ms: 55 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 75 }
+    sends:
+      cathedral_hall: -4.5
+
+  # 2. Weeping Solo Cello (Enters at beat 8, carries the soul of the track)
+  - name: solo_cello
+    instrument:
+      engine: soundfont
+      preset: cello
+    volume_db: 1.0
+    pan: 0.18
+    humanize_ms: 10.0
+    humanize_velocity: 0.06
+    notes:
+      # Act I: Soft mourning melody (beats 8-16)
+      - { beat: 8.0,  duration: 2.8, pitch: "E3", velocity: 0.66 }
+      - { beat: 11.0, duration: 1.0, pitch: "F3", velocity: 0.70 }
+      - { beat: 12.0, duration: 2.0, pitch: "D3", velocity: 0.68 }
+      - { beat: 14.0, duration: 2.0, pitch: "B2", velocity: 0.62 }
+      # Act II: Rising ache (beats 16-32)
+      - { beat: 16.0, duration: 3.0, pitch: "C3", velocity: 0.76 }
+      - { beat: 19.0, duration: 1.0, pitch: "B2", velocity: 0.72 }
+      - { beat: 20.0, duration: 3.0, pitch: "A2", velocity: 0.78 }
+      - { beat: 23.0, duration: 1.0, pitch: "C3", velocity: 0.76 }
+      - { beat: 24.0, duration: 3.0, pitch: "D3", velocity: 0.84 }
+      - { beat: 27.0, duration: 1.0, pitch: "F3", velocity: 0.86 }
+      - { beat: 28.0, duration: 2.0, pitch: "E3", velocity: 0.88 }
+      - { beat: 30.0, duration: 2.0, pitch: "G#3", velocity: 0.90 }
+      # Act III: Deep passionate foundation
+      - { beat: 32.0, duration: 3.8, pitch: "F2", velocity: 0.94 }
+      - { beat: 36.0, duration: 3.8, pitch: "G2", velocity: 0.94 }
+      - { beat: 40.0, duration: 2.0, pitch: "A2", velocity: 0.96 }
+      - { beat: 42.0, duration: 2.0, pitch: "E2", velocity: 0.90 }
+      # Act IV: Final whisper
+      - { beat: 44.0, duration: 4.0, pitch: "A2", velocity: 0.48 }
+    sends:
+      cathedral_hall: -4.0
+
+  # 3. Fragile High Solo Violin (Enters Act II & soars in Act III)
+  - name: solo_violin
+    instrument:
+      engine: soundfont
+      preset: violin
+    volume_db: -0.5
+    pan: -0.22
+    humanize_ms: 10.0
+    notes:
+      # Act II: High fragile counter-melody (beats 16-32)
+      - { beat: 16.0, duration: 2.5, pitch: "E5", velocity: 0.68 }
+      - { beat: 18.5, duration: 1.5, pitch: "D5", velocity: 0.65 }
+      - { beat: 20.0, duration: 3.0, pitch: "C5", velocity: 0.72 }
+      - { beat: 23.0, duration: 1.0, pitch: "B4", velocity: 0.68 }
+      - { beat: 24.0, duration: 2.5, pitch: "A4", velocity: 0.76 }
+      - { beat: 26.5, duration: 1.5, pitch: "D5", velocity: 0.80 }
+      - { beat: 28.0, duration: 2.0, pitch: "E5", velocity: 0.84 }
+      - { beat: 30.0, duration: 2.0, pitch: "G#5", velocity: 0.88 }
+      # Act III: Heartbreaking soaring climax (beats 32-44)
+      - { beat: 32.0, duration: 3.0, pitch: "A5", velocity: 0.94 }
+      - { beat: 35.0, duration: 1.0, pitch: "G5", velocity: 0.88 }
+      - { beat: 36.0, duration: 2.5, pitch: "E5", velocity: 0.92 }
+      - { beat: 38.5, duration: 1.5, pitch: "D5", velocity: 0.88 }
+      - { beat: 40.0, duration: 2.0, pitch: "C5", velocity: 0.94 }
+      - { beat: 42.0, duration: 2.0, pitch: "B4", velocity: 0.86 }
+      - { beat: 44.0, duration: 3.5, pitch: "A4", velocity: 0.52 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+    sends:
+      cathedral_hall: -3.5
+
+  # 4. Lush Slow Orchestral Strings (Tide of emotion in Act II & III)
+  - name: slow_strings
+    instrument:
+      engine: soundfont
+      preset: slow_strings
+    volume_db: -1.5
+    notes:
+      - { beat: 16.0, duration: 4.0, pitch: "Am",     octave: 4, velocity: 0.68, spread: true }
+      - { beat: 20.0, duration: 4.0, pitch: "Fmaj7",  octave: 3, velocity: 0.72, spread: true }
+      - { beat: 24.0, duration: 4.0, pitch: "Dm9",    octave: 4, velocity: 0.78, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "E7",     octave: 3, velocity: 0.84, spread: true }
+      - { beat: 32.0, duration: 4.0, pitch: "Fmaj7",  octave: 4, velocity: 0.94, spread: true }
+      - { beat: 36.0, duration: 4.0, pitch: "G",      octave: 4, velocity: 0.94, spread: true }
+      - { beat: 40.0, duration: 2.0, pitch: "Am",     octave: 4, velocity: 0.98, spread: true }
+      - { beat: 42.0, duration: 2.0, pitch: "E7",     octave: 4, velocity: 0.92, spread: true }
+      - { beat: 44.0, duration: 4.0, pitch: "Am9",    octave: 4, velocity: 0.45, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 160 }
+      - type: stereo_width
+        params: { width: 1.25 }
+    sends:
+      cathedral_hall: -3.5
+
+  # 5. Noble, Tragic French Horns (Enters on the Act III Catharsis)
+  - name: french_horns
+    instrument:
+      engine: soundfont
+      preset: french_horn
+    volume_db: 1.0
+    pan: 0.14
+    notes:
+      - { beat: 28.0, duration: 4.0, pitch: "E3",  velocity: 0.72 }
+      - { beat: 32.0, duration: 3.0, pitch: "A4",  velocity: 0.92 }
+      - { beat: 35.0, duration: 1.0, pitch: "G4",  velocity: 0.86 }
+      - { beat: 36.0, duration: 3.0, pitch: "E4",  velocity: 0.92 }
+      - { beat: 39.0, duration: 1.0, pitch: "D4",  velocity: 0.86 }
+      - { beat: 40.0, duration: 2.0, pitch: "C4",  velocity: 0.95 }
+      - { beat: 42.0, duration: 2.0, pitch: "B3",  velocity: 0.88 }
+      - { beat: 44.0, duration: 3.0, pitch: "A3",  velocity: 0.56 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 110 }
+    sends:
+      cathedral_hall: -3.5
+
+  # 6. Cathedral Choir Aahs (Angelic Grief Swell in Act III)
+  - name: cathedral_choir
+    instrument:
+      engine: soundfont
+      preset: choir_aahs
+    volume_db: -2.0
+    notes:
+      - { beat: 24.0, duration: 4.0, pitch: "Dm",    octave: 4, velocity: 0.62, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "E",     octave: 4, velocity: 0.74, spread: true }
+      - { beat: 32.0, duration: 4.0, pitch: "Fmaj7", octave: 4, velocity: 0.92, spread: true }
+      - { beat: 36.0, duration: 4.0, pitch: "G",     octave: 4, velocity: 0.92, spread: true }
+      - { beat: 40.0, duration: 2.0, pitch: "Am",    octave: 4, velocity: 0.96, spread: true }
+      - { beat: 42.0, duration: 2.0, pitch: "E",     octave: 4, velocity: 0.88, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+    sends:
+      cathedral_hall: -3.0
+
+  # 7. Deep Contrabass & Orchestral Timpani / Heartbeat Taiko
+  - name: orchestral_timpani
+    instrument:
+      engine: soundfont
+      preset: timpani
+    volume_db: -0.5
+    notes:
+      # Heartbeat build into Act III
+      - { beat: 24.0, duration: 1.5, pitch: "D2", velocity: 0.65 }
+      - { beat: 26.0, duration: 1.5, pitch: "D2", velocity: 0.72 }
+      - { beat: 28.0, duration: 1.0, pitch: "E2", velocity: 0.78 }
+      - { beat: 29.0, duration: 1.0, pitch: "E2", velocity: 0.82 }
+      - { beat: 30.0, duration: 0.5, pitch: "E2", velocity: 0.86 }
+      - { beat: 30.5, duration: 0.5, pitch: "E2", velocity: 0.90 }
+      - { beat: 31.0, duration: 0.5, pitch: "E2", velocity: 0.94 }
+      - { beat: 31.5, duration: 0.5, pitch: "E2", velocity: 0.98 }
+      # Act III deep resonant swells
+      - { beat: 32.0, duration: 3.5, pitch: "F2", velocity: 0.96 }
+      - { beat: 36.0, duration: 3.5, pitch: "G2", velocity: 0.96 }
+      - { beat: 40.0, duration: 2.0, pitch: "A2", velocity: 1.00 }
+      - { beat: 42.0, duration: 2.0, pitch: "E2", velocity: 0.90 }
+      - { beat: 44.0, duration: 3.0, pitch: "A1", velocity: 0.55 }
+    sends:
+      cathedral_hall: -6.0
+
+  # 8. Delicate Concert Harp Tears
+  - name: concert_harp
+    instrument:
+      engine: soundfont
+      preset: concert_harp
+    volume_db: -2.0
+    pan: 0.28
+    notes:
+      - { beat: 15.0, duration: 2.0, pitch: ["A3", "C4", "E4", "A4", "C5"], velocity: 0.62, strum_ms: 65 }
+      - { beat: 31.0, duration: 2.0, pitch: ["E4", "G#4", "B4", "E5", "G#5"], velocity: 0.78, strum_ms: 55 }
+      - { beat: 43.0, duration: 3.0, pitch: ["A3", "E4", "B4", "C5", "E5"], velocity: 0.55, strum_ms: 75 }
+    sends:
+      cathedral_hall: -3.5
+
+master:
+  target_lufs: -12.5
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.14
+  stereo_width: 1.12
+  fx:
+    - type: peak_eq
+      params: { freq_hz: 340, gain_db: -3.5, q: 0.9 }
+    - type: high_shelf
+      params: { freq_hz: 6500, gain_db: 2.0, q: 0.7 }

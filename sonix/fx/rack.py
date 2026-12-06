@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import List, Optional
 import numpy as np
 from scipy import signal
@@ -69,6 +70,7 @@ def _apply_ping_pong_delay(
     return out.astype(np.float32)
 
 
+@lru_cache(maxsize=16)
 def _generate_procedural_ir(sr: int, style: str = "hall", decay_sec: float = 2.0, damping: float = 0.5) -> np.ndarray:
     """Synthesize a realistic stereo studio impulse response (room, hall, plate, cathedral)."""
     rng = np.random.default_rng(1337)
@@ -166,6 +168,90 @@ def apply_sidechain(
 
     out = target.copy()
     out[:, :n] *= gain[None, :]
+    return out
+
+
+def _varispeed_scrub(seg: np.ndarray, speed_curve: np.ndarray) -> np.ndarray:
+    """Resample stereo audio along an arbitrary varispeed curve."""
+    n_src = seg.shape[1]
+    pos = np.clip(np.cumsum(speed_curve), 0.0, max(0.0, n_src - 1.001))
+    idx = np.arange(n_src, dtype=np.float64)
+    l = np.interp(pos, idx, seg[0]).astype(np.float32)
+    r = np.interp(pos, idx, seg[1]).astype(np.float32)
+    return np.stack([l, r], axis=0)
+
+
+def _apply_tape_stop(audio: np.ndarray, sr: int, bpm: float, at_beat: float = 0.0, duration_sec: float = 0.4) -> np.ndarray:
+    """Real varispeed tape-stop pitch slowdown inserted at `at_beat`."""
+    out = audio.copy()
+    start = int(max(0.0, at_beat * (60.0 / bpm)) * sr)
+    n = int(max(0.05, duration_sec) * sr)
+    if start >= out.shape[1] - 64:
+        return out
+    n = min(n, out.shape[1] - start)
+    t = np.linspace(0.0, 1.0, n, dtype=np.float64)
+    speeds = (1.0 - t) ** 1.8
+    seg = out[:, start:min(out.shape[1], start + n)]
+    stopped = _varispeed_scrub(seg, speeds) * (np.linspace(1.0, 0.0, n, dtype=np.float32) ** 0.7)[None, :]
+    out[:, start:start + n] = stopped
+    return out
+
+
+def _apply_time_rewind(
+    audio: np.ndarray,
+    sr: int,
+    bpm: float,
+    at_beat: float = 8.0,
+    scrub_sec: float = 4.0,
+    duration_sec: float = 1.8,
+    max_speed: float = 4.2,
+    clock_ticks: bool = True,
+) -> np.ndarray:
+    """Real varispeed backward tape-rewind scrub with optional accelerating clockwork ticks."""
+    out = audio.copy()
+    at_idx = int(max(0.0, at_beat * (60.0 / bpm)) * sr)
+    n_out = int(max(0.15, duration_sec) * sr)
+    if at_idx <= 64 or at_idx >= out.shape[1]:
+        return out
+    src_start = max(0, at_idx - int(scrub_sec * sr))
+    rev = out[:, src_start:at_idx][:, ::-1].copy()
+    if rev.shape[1] < 64:
+        return out
+
+    t = np.linspace(0.0, 1.0, n_out, dtype=np.float64)
+    speeds = 0.7 + (max_speed - 0.7) * (np.sin(np.pi * t) ** 0.75)
+    total_dist = float(np.sum(speeds))
+    if total_dist >= rev.shape[1] - 2:
+        speeds *= (rev.shape[1] - 4) / max(1.0, total_dist)
+
+    scrub = _varispeed_scrub(rev, speeds)
+    scrub = pb.Pedalboard([
+        pb.HighpassFilter(cutoff_frequency_hz=260.0),
+        pb.LowpassFilter(cutoff_frequency_hz=6800.0),
+        pb.Phaser(rate_hz=3.5, depth=0.4, mix=0.32),
+    ])(scrub, sr)
+
+    if clock_ticks:
+        ticks = np.zeros((2, n_out), dtype=np.float32)
+        cur_s = 0.04
+        idx = 0
+        while cur_s < duration_sec - 0.05:
+            frac = cur_s / duration_sec
+            interval = 0.13 - 0.095 * (np.sin(np.pi * frac) ** 0.8)
+            pos = int(cur_s * sr)
+            tlen = min(int(0.022 * sr), n_out - pos)
+            if tlen > 16:
+                tt = np.arange(tlen, dtype=np.float64) / sr
+                f_tick = 2400.0 + (idx % 2) * 700.0 + frac * 800.0
+                click = (np.sin(2.0 * np.pi * f_tick * tt) * np.exp(-tt / 0.0025)).astype(np.float32) * 0.45
+                ticks[0, pos:pos + tlen] += click * (0.85 if idx % 2 == 0 else 0.5)
+                ticks[1, pos:pos + tlen] += click * (0.5 if idx % 2 == 0 else 0.85)
+            cur_s += max(0.028, interval)
+            idx += 1
+        scrub = scrub + ticks
+
+    n_place = min(n_out, out.shape[1] - at_idx)
+    out[:, at_idx:at_idx + n_place] = scrub[:, :n_place]
     return out
 
 
@@ -300,6 +386,23 @@ def apply_fx_chain(audio: np.ndarray, sr: int, fx_list: List[FxUnitSpec], bpm: f
                 decay_sec=float(p.get("decay_sec", 2.0)),
                 damping=float(p.get("damping", 0.5)),
                 mix=float(p.get("mix", 0.25)),
+            )
+        elif t == "tape_stop":
+            _flush_board()
+            cur = _apply_tape_stop(
+                cur, sr, bpm,
+                at_beat=float(p.get("at_beat", 0.0)),
+                duration_sec=float(p.get("duration_sec", 0.4)),
+            )
+        elif t == "time_rewind":
+            _flush_board()
+            cur = _apply_time_rewind(
+                cur, sr, bpm,
+                at_beat=float(p.get("at_beat", 8.0)),
+                scrub_sec=float(p.get("scrub_sec", 4.0)),
+                duration_sec=float(p.get("duration_sec", 1.8)),
+                max_speed=float(p.get("max_speed", 4.2)),
+                clock_ticks=bool(p.get("clock_ticks", True)),
             )
 
     _flush_board()

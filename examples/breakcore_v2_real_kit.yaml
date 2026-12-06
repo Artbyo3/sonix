@@ -1,0 +1,321 @@
+name: shattered_halo_breakcore_v2
+bpm: 178
+sample_rate: 48000
+duration_beats: 48
+tail_seconds: 2.5
+seed: 9090
+
+buses:
+  - name: dream_hall
+    volume_db: -4.0
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 240 }
+      - type: convolution_reverb
+        params: { style: hall, decay_sec: 3.4, damping: 0.42, mix: 1.0 }
+      - type: stereo_width
+        params: { width: 1.25 }
+  - name: dub_delay
+    volume_db: -6.0
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 300 }
+      - type: ping_pong_delay
+        params: { beats: 0.75, feedback: 0.44, mix: 1.0, damping_hz: 4000 }
+
+tracks:
+  # 1. REAL Multi-Sampled Acoustic Power Drum Kit chopped at 178 BPM (FluidSynth C++)
+  - name: real_amen_kit
+    instrument:
+      engine: soundfont
+      preset: drum_power
+    volume_db: 2.0
+    humanize_ms: 2.0
+    humanize_velocity: 0.07
+    patterns:
+      # Intro snare rush into Drop 1 (beats 6-8)
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 6.0
+        pattern: "g.g.x.x.xXxXxXXX"
+      # Drop 1 (beats 8-24): authentic Amen-style acoustic kick, snare, ride & ghost notes
+      - drum: kick
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "X.x.......X..x..X.x.....x.X.....X.x.......X.x...X..x..X.x...X.X."
+      - drum: snare
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "....X..g.g..X..g....X..g.g..X.X.....X..g.X..X..g....X.X..X.gX.X."
+      - drum: ride
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "x.x.x.x.x.x.x.x."
+        repeat: 4
+      - drum: hihat_open
+        steps_per_beat: 4
+        start_beat: 8.0
+        pattern: "......o.......o."
+        repeat: 4
+      # 32nd-note acoustic snare drill at end of Drop 1 (beats 22-24)
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 22.0
+        pattern: "xXxXxX.XxxXXxXXX"
+      # Breakdown snare build (beats 30-32)
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 30.0
+        pattern: "g.x.xXxXxXXXxXXX"
+      # Drop 2 Climax (beats 32-48): hyper-chopped Amen + rapid snare/kick drills
+      - drum: kick
+        steps_per_beat: 4
+        start_beat: 32.0
+        pattern: "X.x...x...X..x..X.x.....x.X.x...X.x...X...X.x...X..x..X.x.X.X.X."
+      - drum: snare
+        steps_per_beat: 4
+        start_beat: 32.0
+        pattern: "....X..g.g..X..g....X..g.X..X.X.....X..g.X..X..g..X.X.X..X.gX.X."
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 38.0
+        pattern: "xXxX.xXX"
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 45.5
+        pattern: "g.x.xXxXxXXXxXXXXXXX"
+      - drum: ride
+        steps_per_beat: 4
+        start_beat: 32.0
+        pattern: "xoxoxoxoxoxoxoxo"
+        repeat: 4
+      - drum: crash
+        steps_per_beat: 1
+        start_beat: 8.0
+        pattern: "X.......................X..............."
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 40 }
+      - type: saturation
+        params: { drive: 0.62, mix: 0.85 }
+      - type: compressor
+        params: { threshold_db: -15, ratio: 5.5, attack_ms: 4, release_ms: 50 }
+      - type: peak_eq
+        params: { freq_hz: 3200, gain_db: 2.5, q: 1.1 }
+    sends:
+      dream_hall: -16.0
+
+  # 2. Secondary Real Jazz Kit Chopped & Bitcrushed for Glitch Layers
+  - name: real_jazz_chops
+    instrument:
+      engine: soundfont
+      preset: drum_jazz
+    volume_db: -4.0
+    pan: -0.2
+    patterns:
+      - drum: rim
+        steps_per_beat: 8
+        start_beat: 24.0
+        pattern: "x..x..x.X..x.x..x..x..x.X.x.x.X."
+        repeat: 2
+      - drum: snare
+        steps_per_beat: 8
+        start_beat: 34.0
+        pattern: "X..x.x..X..x..X."
+      - drum: tom_high
+        steps_per_beat: 8
+        start_beat: 40.0
+        pattern: "x.x.X.x.x.X.X.x."
+    fx:
+      - type: bitcrush
+        params: { bit_depth: 7.0 }
+      - type: highpass
+        params: { cutoff_hz: 340 }
+      - type: distortion
+        params: { drive_db: 9.0 }
+    sends:
+      dub_delay: -8.0
+
+  # 3. REAL Multi-Sampled Steinway Grand Piano (Melancholic Breakcore Chords & Motif)
+  - name: real_grand_piano
+    instrument:
+      engine: soundfont
+      preset: grand_piano
+    volume_db: 0.5
+    pan: 0.16
+    humanize_ms: 7.0
+    humanize_velocity: 0.08
+    notes:
+      # Intro emotional piano (beats 0-8)
+      - { beat: 0.0,  duration: 4.0, pitch: "Fm9",    octave: 4, velocity: 0.72, strum_ms: 28, spread: true }
+      - { beat: 4.0,  duration: 4.0, pitch: "Dbmaj9", octave: 4, velocity: 0.70, strum_ms: 28, spread: true }
+      # Drop 1 stabs & high fragile notes
+      - { beat: 8.0,  duration: 4.0, pitch: "Fm9",    octave: 4, velocity: 0.80, strum_ms: 18, spread: true }
+      - { beat: 12.0, duration: 1.5, pitch: "C5",     velocity: 0.76 }
+      - { beat: 13.5, duration: 1.5, pitch: "Ab5",    velocity: 0.80 }
+      - { beat: 15.0, duration: 1.0, pitch: "G5",     velocity: 0.75 }
+      - { beat: 16.0, duration: 4.0, pitch: "Dbmaj9", octave: 4, velocity: 0.80, strum_ms: 18, spread: true }
+      - { beat: 20.0, duration: 4.0, pitch: "Ebadd9", octave: 4, velocity: 0.78, strum_ms: 18, spread: true }
+      # Breakdown intimate piano
+      - { beat: 24.0, duration: 4.0, pitch: "Cm7",    octave: 4, velocity: 0.72, strum_ms: 30, spread: true }
+      - { beat: 28.0, duration: 4.0, pitch: "Dbmaj7", octave: 4, velocity: 0.74, strum_ms: 30, spread: true }
+      # Drop 2 climax chords
+      - { beat: 32.0, duration: 4.0, pitch: "Fm9",    octave: 4, velocity: 0.86, strum_ms: 14, spread: true }
+      - { beat: 36.0, duration: 4.0, pitch: "Ebadd9", octave: 4, velocity: 0.84, strum_ms: 14, spread: true }
+      - { beat: 40.0, duration: 4.0, pitch: "Dbmaj9", octave: 4, velocity: 0.86, strum_ms: 14, spread: true }
+      - { beat: 44.0, duration: 4.0, pitch: "Cm7",    octave: 4, velocity: 0.82, strum_ms: 20, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 160 }
+    sends:
+      dream_hall: -4.0
+      dub_delay: -9.0
+
+  # 4. REAL Multi-Sampled Slow Orchestral Strings (Ethereal Contrast)
+  - name: real_strings
+    instrument:
+      engine: soundfont
+      preset: slow_strings
+    volume_db: -2.0
+    sidechain:
+      source_track: real_amen_kit
+      threshold_db: -18
+      depth_db: -4.5
+      release_ms: 85
+    notes:
+      - { beat: 0.0,  duration: 8.0, pitch: "Fm9",    octave: 4, velocity: 0.68, spread: true }
+      - { beat: 8.0,  duration: 8.0, pitch: "Fm9",    octave: 4, velocity: 0.82, spread: true }
+      - { beat: 16.0, duration: 8.0, pitch: "Dbmaj9", octave: 4, velocity: 0.82, spread: true }
+      - { beat: 24.0, duration: 8.0, pitch: "Ebadd9", octave: 4, velocity: 0.75, spread: true }
+      - { beat: 32.0, duration: 8.0, pitch: "Fm9",    octave: 4, velocity: 0.90, spread: true }
+      - { beat: 40.0, duration: 8.0, pitch: "Dbmaj9", octave: 4, velocity: 0.90, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 220 }
+      - type: stereo_width
+        params: { width: 1.25 }
+    sends:
+      dream_hall: -3.5
+
+  # 5. REAL Multi-Sampled Choir Aahs (Haunting High Swell in Climax)
+  - name: real_choir
+    instrument:
+      engine: soundfont
+      preset: choir_aahs
+    volume_db: -5.5
+    notes:
+      - { beat: 24.0, duration: 8.0, pitch: "Cm7",    octave: 4, velocity: 0.72, spread: true }
+      - { beat: 32.0, duration: 8.0, pitch: "Fm9",    octave: 4, velocity: 0.86, spread: true }
+      - { beat: 40.0, duration: 8.0, pitch: "Dbmaj9", octave: 4, velocity: 0.88, spread: true }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 280 }
+    sends:
+      dream_hall: -3.0
+
+  # 6. Dark Sub-Heavy Reese Bass (Electronic Sub Weight Under Real Acoustic Breaks)
+  - name: reese_bass
+    instrument:
+      engine: synth
+      preset: reese_bass
+    volume_db: -4.0
+    sidechain:
+      source_track: real_amen_kit
+      threshold_db: -18
+      depth_db: -5.5
+      release_ms: 70
+    notes:
+      - { beat: 8.0,  duration: 7.8, pitch: "F1",  velocity: 0.92 }
+      - { beat: 16.0, duration: 7.8, pitch: "Db1", velocity: 0.94 }
+      - { beat: 32.0, duration: 3.8, pitch: "F1",  velocity: 0.96 }
+      - { beat: 36.0, duration: 3.8, pitch: "Eb1", velocity: 0.94 }
+      - { beat: 40.0, duration: 3.8, pitch: "Db1", velocity: 0.96 }
+      - { beat: 44.0, duration: 3.8, pitch: "Eb1", velocity: 0.96, pitch_bend_semitones: 2.0 }
+    fx:
+      - type: lowpass
+        params: { cutoff_hz: 620 }
+      - type: saturation
+        params: { drive: 0.45, mix: 0.8 }
+    automation:
+      - param: lowpass_hz
+        points:
+          - { beat: 8,  value: 360 }
+          - { beat: 16, value: 850 }
+          - { beat: 23, value: 1400 }
+          - { beat: 32, value: 480 }
+          - { beat: 40, value: 1050 }
+          - { beat: 47, value: 1750 }
+
+  # 7. Real Vocal Sample ("Are you human?") — Clean Intro + Chopped Stutters
+  - name: vocal_lead
+    instrument:
+      engine: sampler
+      sample_path: "C:/Users/jorge/.gemini/antigravity/scratch/sonix/renders/are_you_human_norm.wav"
+      root_note: "C4"
+      params:
+        start_sec: 0.35
+        end_sec: 1.22
+        one_shot: true
+    volume_db: 1.0
+    notes:
+      - { beat: 2.5,  duration: 3.0, pitch: "C4", velocity: 0.95 }
+      - { beat: 25.5, duration: 3.0, pitch: "A3", velocity: 0.90 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 180 }
+      - type: peak_eq
+        params: { freq_hz: 3000, gain_db: 3.0, q: 1.1 }
+    sends:
+      dream_hall: -5.0
+      dub_delay: -4.5
+
+  - name: vocal_chops
+    instrument:
+      engine: sampler
+      sample_path: "C:/Users/jorge/.gemini/antigravity/scratch/sonix/renders/are_you_human_norm.wav"
+      root_note: "C4"
+      params:
+        start_sec: 0.74
+        end_sec: 1.18
+        attack: 0.002
+        release: 0.04
+    volume_db: -0.5
+    notes:
+      - { beat: 11.0,  duration: 0.25, pitch: "C4",  velocity: 0.92 }
+      - { beat: 11.25, duration: 0.25, pitch: "C4",  velocity: 0.94 }
+      - { beat: 11.5,  duration: 0.25, pitch: "Eb4", velocity: 0.96 }
+      - { beat: 11.75, duration: 0.25, pitch: "F4",  velocity: 0.96 }
+      - { beat: 12.0,  duration: 1.4,  pitch: "C4",  velocity: 0.98 }
+      - { beat: 35.0,  duration: 0.25, pitch: "C4",  velocity: 0.94 }
+      - { beat: 35.25, duration: 0.25, pitch: "Eb4", velocity: 0.96 }
+      - { beat: 35.5,  duration: 0.25, pitch: "G4",  velocity: 0.98 }
+      - { beat: 36.0,  duration: 1.4,  pitch: "C4",  velocity: 0.98 }
+    fx:
+      - type: highpass
+        params: { cutoff_hz: 260 }
+      - type: bitcrush
+        params: { bit_depth: 9.0 }
+    sends:
+      dub_delay: -5.5
+
+  # 8. SFX Transitions (Riser + Drop Impacts + Glitch)
+  - name: sfx_transitions
+    instrument:
+      engine: sfx
+      preset: glitch_burst
+    volume_db: -7.0
+    notes:
+      - { beat: 4.0,   duration: 4.0,  pitch: "riser",            velocity: 0.80 }
+      - { beat: 8.0,   duration: 2.0,  pitch: "cinematic_impact", velocity: 0.88 }
+      - { beat: 23.25, duration: 0.75, pitch: "glitch_burst",     velocity: 0.86 }
+      - { beat: 32.0,  duration: 2.0,  pitch: "cinematic_impact", velocity: 0.92 }
+      - { beat: 47.0,  duration: 1.0,  pitch: "glitch_burst",     velocity: 0.90 }
+    sends:
+      dream_hall: -7.0
+
+master:
+  target_lufs: -9.5
+  true_peak_db: -1.0
+  glue_compression: true
+  warmth: 0.26
+  stereo_width: 1.12

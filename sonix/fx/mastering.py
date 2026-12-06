@@ -61,14 +61,19 @@ def master_audio(
         gain = float(np.clip(target_rms / rms, 0.05, 16.0))
         cur *= gain
 
-    # 5. True-peak ceiling limiter
-    limiter = pb.Pedalboard([pb.Limiter(threshold_db=float(true_peak_db), release_ms=65.0)])
-    cur = limiter(cur, sr)
-
-    # Hard safety clamp at ceiling
+    # 5. Transparent true-peak ceiling protection (without unintended auto-makeup gain)
     ceiling = float(10.0 ** (true_peak_db / 20.0))
     peak = float(np.max(np.abs(cur)))
     if peak > ceiling:
-        cur *= ceiling / (peak + 1e-9)
+        # Soft-knee limiting above 85% of ceiling so transients stay musical, never clipped
+        knee = ceiling * 0.85
+        over = np.maximum(0.0, np.abs(cur) - knee)
+        headroom = max(1e-6, ceiling - knee)
+        limited_mag = np.where(
+            np.abs(cur) > knee,
+            knee + headroom * np.tanh(over / headroom),
+            np.abs(cur),
+        )
+        cur = (np.sign(cur) * limited_mag).astype(np.float32)
 
     return cur.astype(np.float32)
