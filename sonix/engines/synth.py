@@ -28,24 +28,20 @@ def _adsr_envelope(
     total = max(n_samples, hold_samples + r_n)
     env = np.zeros(total, dtype=np.float32)
 
-    # Attack (smooth concave curve)
     a_end = min(a_n, hold_samples)
     if a_end > 0:
         t = np.linspace(0.0, 1.0, a_end, endpoint=False, dtype=np.float32)
         env[:a_end] = 1.0 - (1.0 - t) ** 2
 
-    # Decay (exponential)
     d_start = a_end
     d_end = min(d_start + d_n, hold_samples)
     if d_end > d_start:
         t = np.linspace(0.0, 1.0, d_end - d_start, endpoint=False, dtype=np.float32)
         env[d_start:d_end] = sustain + (1.0 - sustain) * np.exp(-4.5 * t)
 
-    # Sustain
     if hold_samples > d_end:
         env[d_end:hold_samples] = sustain
 
-    # Release (exponential from current level)
     rel_level = env[hold_samples - 1] if hold_samples > 0 else sustain
     r_end = min(total, hold_samples + r_n)
     if r_end > hold_samples:
@@ -78,7 +74,6 @@ def _wavetable_osc(phase: np.ndarray, morph: np.ndarray, style: str = "neuro") -
     m = np.clip(morph, np.float32(0.0), np.float32(1.0))
     s = style.lower()
     if s == "vocal":
-        # Morphs from warm fundamental + 3rd formant -> bright vowel formant cluster
         a = np.sin(two_pi_p) + np.float32(0.45) * np.sin(np.float32(3.0) * two_pi_p) + np.float32(0.25) * np.sin(np.float32(5.0) * two_pi_p)
         b = np.sin(two_pi_p) + np.float32(0.5) * np.sin(np.float32(4.0) * two_pi_p) + np.float32(0.45) * np.sin(np.float32(7.0) * two_pi_p) + np.float32(0.3) * np.sin(np.float32(9.0) * two_pi_p)
     elif s == "metallic":
@@ -87,7 +82,7 @@ def _wavetable_osc(phase: np.ndarray, morph: np.ndarray, style: str = "neuro") -
     elif s == "glass":
         a = np.sin(two_pi_p) + np.float32(0.3) * np.sin(np.float32(2.0) * two_pi_p)
         b = np.sin(two_pi_p) + np.float32(0.4) * np.sin(np.float32(5.0) * two_pi_p) + np.float32(0.35) * np.sin(np.float32(8.0) * two_pi_p)
-    else:  # "neuro": gritty harmonic fold -> aggressive odd/even growl
+    else:
         a = np.float32(2.0) * phase - np.float32(1.0)
         b = np.tanh(np.float32(2.6) * (np.sin(two_pi_p) + np.float32(0.55) * np.sin(np.float32(2.0) * two_pi_p) + np.float32(0.45) * np.sin(np.float32(5.0) * two_pi_p)))
     out = (np.float32(1.0) - m) * a + m * b
@@ -123,7 +118,6 @@ def _oscillator(wave: str, phase: np.ndarray, dt: float | np.ndarray, pulse_widt
         raw = np.where(phase < pw, np.float32(1.0), np.float32(-1.0))
         p2 = (phase + (np.float32(1.0) - pw)) % np.float32(1.0)
         return raw + _polyblep(phase, dt) - _polyblep(p2, dt)
-    # Default warm saw-sine hybrid
     blep = _polyblep(phase, dt)
     saw = np.float32(2.0) * phase - np.float32(1.0) - blep
     return np.float32(0.7) * saw + np.float32(0.3) * np.sin(np.float32(2.0 * np.pi) * phase)
@@ -160,7 +154,6 @@ def _dynamic_lowpass(
             np.array([1.0, a1 / a0, a2 / a0], dtype=np.float64),
         )
 
-    # Fast-path: constant cutoff -> single C-vectorized lfilter call (~15x faster)
     c_min = float(np.min(cutoff_env))
     c_max = float(np.max(cutoff_env))
     if abs(c_max - c_min) < 2.0:
@@ -217,7 +210,6 @@ def _synth_subtractive(
     vibrato_hz = float(p.get("vibrato_hz", 0.0))
     vibrato_cents = float(p.get("vibrato_cents", 0.0))
 
-    # Pitch bend + vibrato + tempo-synced LFO computed ONCE outside the unison loop
     t32 = np.arange(n, dtype=np.float32) / np.float32(sr)
     bpm_val = float(p.get("_bpm", 120.0))
     lfo_rate_hz = float(p.get("lfo_rate_hz", 0.0))
@@ -254,7 +246,7 @@ def _synth_subtractive(
         base_phase = np.cumsum(base_dt, dtype=np.float64)
     else:
         base_dt = float(freq / sr)
-        base_phase = (t32 * np.float32(freq))  # fast float32 linear phase in cycles
+        base_phase = (t32 * np.float32(freq))
 
     stereo = np.zeros((2, n), dtype=np.float32)
     if unison <= 1:
@@ -267,7 +259,6 @@ def _synth_subtractive(
     w2_ratio = np.float32(2.0 ** (wave2_semis / 12.0)) if wave2 else np.float32(1.0)
     for det, pan in zip(detunes, pans):
         det_ratio = np.float32(2.0 ** (det / 1200.0))
-        # Subtle analog pitch drift integrated directly as phase modulation (no exp2/cumsum!)
         if drift_hz > 1e-4:
             d_rate = 0.4 + rng.random() * 0.6
             d_amp = (freq * float(det_ratio) * (drift_hz / 1200.0) * 0.577) / (2.0 * np.pi * d_rate)
@@ -287,25 +278,21 @@ def _synth_subtractive(
             dt2 = (dt_v * w2_ratio) if has_mod else float(dt_v * float(w2_ratio))
             sig = np.float32(1.0 - wave2_mix) * sig + np.float32(wave2_mix) * _oscillator(wave2, ph2, dt2, pw)
 
-        # Constant-power pan
         angle = (pan + 1.0) * 0.25 * np.pi
         stereo[0] += sig * np.float32(np.cos(angle))
         stereo[1] += sig * np.float32(np.sin(angle))
 
     stereo /= np.float32(np.sqrt(max(1, unison)))
 
-    # Sub-oscillator (1 octave down, centered)
     if sub_mix > 0.0:
         ph_sub = ((base_phase * 0.5) % 1.0).astype(np.float32)
         sub = np.sin(np.float32(2.0 * np.pi) * ph_sub) * np.float32(sub_mix * 0.707)
         stereo[0] += sub
         stereo[1] += sub
 
-    # Optional breath/analog noise
     if noise_mix > 0.0:
         stereo += rng.normal(0.0, noise_mix, size=(2, n)).astype(np.float32)
 
-    # Dynamic filter envelope
     base_cut = float(p.get("cutoff_hz", 2400.0))
     env_amt = float(p.get("filter_env_hz", 3200.0)) * (0.4 + 0.6 * vel)
     f_att = float(p.get("filter_attack", 0.01))
@@ -367,7 +354,6 @@ def _synth_fm(
     m1_env = np.exp(-t / max(0.005, mod1_decay))
     m2_env = np.exp(-t / max(0.003, mod2_decay))
 
-    # Slight stereo chorus via micro-detuned L/R carriers
     stereo = np.zeros((2, n), dtype=np.float32)
     for ch, df in enumerate((-detune_hz * 0.5, detune_hz * 0.5)):
         fc = freq + df
@@ -377,7 +363,6 @@ def _synth_fm(
         c2 = np.sin(2.0 * np.pi * fc * car2_ratio * t + 0.5 * m1)
         stereo[ch] = ((1.0 - car2_mix) * c1 + car2_mix * c2).astype(np.float32)
 
-    # Optional tremolo (classic Rhodes vibe)
     trem_hz = float(p.get("tremolo_hz", 0.0))
     trem_depth = float(p.get("tremolo_depth", 0.0))
     if trem_hz > 0 and trem_depth > 0:
@@ -410,12 +395,9 @@ def _synth_physical_pluck(
     brightness = float(np.clip(p.get("brightness", 0.55), 0.05, 0.95))
     pick_pos = float(np.clip(p.get("pick_pos", 0.22), 0.05, 0.5))
 
-    # Shaped pick excitation (filtered noise + comb for pick position)
     exc = rng.normal(0.0, 1.0, size=period).astype(np.float64)
-    # Lowpass exciter based on velocity & brightness
     b_exc, a_exc = signal.butter(2, np.clip(0.15 + 0.75 * brightness * vel, 0.05, 0.95))
     exc = signal.lfilter(b_exc, a_exc, exc)
-    # Pick-position comb filter
     pick_delay = max(1, int(period * pick_pos))
     exc_comb = exc.copy()
     if pick_delay < period:
@@ -425,7 +407,6 @@ def _synth_physical_pluck(
     out = np.zeros(n, dtype=np.float64)
     idx = 0
     prev = 0.0
-    # One-pole lowpass loop filter in the delay line
     a_lp = 0.5 + 0.45 * (1.0 - brightness)
     for i in range(n):
         sample = buf[idx]
@@ -435,7 +416,6 @@ def _synth_physical_pluck(
         buf[idx] = filtered * damping
         idx = (idx + 1) % period
 
-    # Subtle release fade at end of note
     hold_n = int(dur_sec * sr)
     if hold_n < n:
         rel_env = np.ones(n, dtype=np.float64)
@@ -443,7 +423,6 @@ def _synth_physical_pluck(
         rel_env[hold_n:] = np.exp(-np.linspace(0.0, 5.0, rel_len))
         out *= rel_env
 
-    # Normalize and create natural stereo body width (Haas micro-delay + body resonance)
     peak = np.max(np.abs(out)) + 1e-9
     out = (out / peak) * (0.3 + 0.7 * vel)
     haas = max(1, int(0.0007 * sr))
@@ -487,7 +466,6 @@ def _synth_additive(
     norm = sum(harmonics) + 1e-6
     stereo /= norm
 
-    # Optional vowel formant filter for choir pads
     formants = p.get("formants_hz", None)
     if formants:
         shaped = np.zeros_like(stereo)
@@ -548,9 +526,7 @@ def _synth_modal(
     return stereo.astype(np.float32)
 
 
-# Studio-tuned preset library across genres
 SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
-    # Keys & Pianos
     "rhodes_ep": {
         "mode": "fm", "attack": 0.004, "decay": 1.1, "sustain": 0.18, "release": 0.45,
         "mod1_ratio": 1.0, "mod1_index": 1.5, "mod1_decay": 0.55,
@@ -602,7 +578,6 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
         "mode": "additive", "attack": 0.015, "decay": 0.1, "sustain": 0.95, "release": 0.12,
         "harmonics": [1.0, 0.85, 0.7, 0.5, 0.0, 0.35, 0.0, 0.25],
     },
-    # Basses
     "sub_808_bass": {
         "mode": "subtractive", "wave": "sine", "wave2": "triangle", "wave2_mix": 0.25,
         "unison": 1, "sub_mix": 0.0, "attack": 0.006, "decay": 0.4, "sustain": 0.75, "release": 0.25,
@@ -629,7 +604,6 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
     "upright_bass": {
         "mode": "physical", "damping": 0.992, "brightness": 0.28, "pick_pos": 0.32, "release": 0.45,
     },
-    # Pads & Strings
     "warm_pad": {
         "mode": "subtractive", "wave": "saw", "wave2": "triangle", "wave2_semitones": 12.0, "wave2_mix": 0.25,
         "unison": 5, "detune_cents": 16.0, "stereo_spread": 0.85, "sub_mix": 0.15,
@@ -656,7 +630,6 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
         "cutoff_hz": 420.0, "filter_env_hz": 650.0, "filter_attack": 1.0, "filter_sustain": 0.5,
         "resonance": 0.32, "drive": 1.4,
     },
-    # Leads, Plucks & Acoustic
     "supersaw_lead": {
         "mode": "subtractive", "wave": "saw", "unison": 7, "detune_cents": 18.0, "stereo_spread": 0.85,
         "sub_mix": 0.2, "attack": 0.008, "decay": 0.25, "sustain": 0.78, "release": 0.35,
@@ -708,7 +681,6 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
         "attack": 0.35, "decay": 0.5, "sustain": 0.85, "release": 1.1,
         "cutoff_hz": 1400.0, "filter_env_hz": 900.0, "resonance": 0.22, "drive": 1.15,
     },
-    # Physical modeling & Modal resonator presets (organic non-GM timbres)
     "koto_plucked": {
         "mode": "physical", "damping": 0.9945, "brightness": 0.78, "pick_pos": 0.14, "release": 0.8,
     },

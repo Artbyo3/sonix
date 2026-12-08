@@ -9,7 +9,7 @@ description: >-
   falling back to basic Web Audio API oscillators.
 ---
 
-# Sonix — Agent-First Universal Studio Audio Engine (v0.7.0)
+# Sonix — Agent-First Universal Studio Audio Engine (v0.8.0)
 
 Never fall back to thin Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
 
@@ -62,6 +62,7 @@ chmod +x ~/.sonix/bin/fluidsynth/fluidsynth
   - **`tape_wobble`**: Analog cassette wow & flutter pitch drift + warm hiss
   - **`formant_filter`**: Vocal-tract vowel resonator (`a`, `e`, `i`, `o`, `u`)
   - **`shimmer_reverb`**: Ethereal octave-up (+12st) ambient/shoegaze reverb tail
+- **Shared Physical SFX Curves (`curves:` + `pulse_train` + `engine_start`)**: On any `SfxAssetSpec`, define time-varying physical parameter curves (`rpm`, `throttle`, `spool`) with `jitter`/`smooth_ms` and bind multiple layers (`rate_hz`, `freq_hz`, `cutoff_hz`, `amp`) to move as one mechanical machine (`pulse_train`, `tonal_sweep`, `noise_burst`, `granular_texture`). Quick archetype: `sonix sfx engine_start -o start.wav`.
 - **Anti-Repetition & Expressive Performance**:
   - Set **`variation: 0.35`** and **`fill_every_bars: 4`** on drum patterns so grooves evolve organically instead of looping identically.
   - Set **`dropouts: [[30, 32], [62, 64]]`** on tracks for instant 2-beat pocket silence before drops.

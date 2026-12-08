@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from scipy import signal
 
-from ..schema import SfxAssetSpec, SfxLayerSpec
+from ..schema import CurveBindingSpec, CurvePointSpec, CurveSpec, FxUnitSpec, SfxAssetSpec, SfxLayerSpec
 from .sampler import load_audio_stereo
+from .synth import _dynamic_lowpass
 
 SFX_ARCHETYPES = [
     "cinematic_impact", "explosion", "whoosh", "laser", "plasma_blast",
     "ui_click", "ui_confirm", "ui_error", "sword_clash", "magic_cast",
     "footstep_gravel", "footstep_wood", "thunder", "rain_loop", "wind_loop",
     "fire_loop", "sci_fi_door", "riser", "downlifter", "glitch_burst",
-    "engine_hum", "bass_boom",
+    "engine_hum", "engine_start", "bass_boom",
 ]
 
 
@@ -53,7 +54,88 @@ def _pan_stereo(mono_or_stereo: np.ndarray, pan: float) -> np.ndarray:
     return np.stack([mono_or_stereo[0] * np.cos(ang) * 1.414, mono_or_stereo[1] * np.sin(ang) * 1.414], axis=0).astype(np.float32)
 
 
-def _render_layer(layer: SfxLayerSpec, sr: int, rng: np.random.Generator, var_scale: float = 0.0) -> np.ndarray:
+def _eval_curves(
+    curves: Dict[str, CurveSpec | List[CurvePointSpec]],
+    total_samples: int,
+    sr: int,
+    rng: np.random.Generator,
+) -> Dict[str, np.ndarray]:
+    if not curves or total_samples <= 0:
+        return {}
+    t_arr = np.arange(total_samples, dtype=np.float64) / sr
+    evaluated: Dict[str, np.ndarray] = {}
+    for name, raw_spec in curves.items():
+        spec = CurveSpec(points=raw_spec) if isinstance(raw_spec, list) else raw_spec
+        if not spec.points:
+            evaluated[name] = np.zeros(total_samples, dtype=np.float64)
+            continue
+        pts = sorted(spec.points, key=lambda pt: pt.t)
+        xs = np.array([pt.t for pt in pts], dtype=np.float64)
+        ys = np.array([pt.value for pt in pts], dtype=np.float64)
+        arr = np.interp(t_arr, xs, ys)
+        if spec.smooth_ms > 0.5:
+            win = min(total_samples, max(3, int((spec.smooth_ms / 1000.0) * sr)))
+            tau_n = max(1.0, win / 3.0)
+            alpha = 1.0 - np.exp(-1.0 / tau_n)
+            arr = signal.lfilter([alpha], [1.0, -(1.0 - alpha)], arr, axis=0)
+            arr[:min(len(arr), 4)] = ys[0]
+        if spec.jitter > 0.0:
+            raw_noise = rng.normal(0.0, 1.0, total_samples).astype(np.float32)
+            wander = _butter_filter(raw_noise, sr, "low", min(sr * 0.45, spec.jitter_hz), order=2).astype(np.float64)
+            wander /= float(np.std(wander)) + 1e-6
+            arr = arr * (1.0 + spec.jitter * np.clip(wander, -2.5, 2.5))
+        evaluated[name] = arr
+    return evaluated
+
+
+def _resolve_binding(
+    layer: SfxLayerSpec,
+    param_name: str,
+    curve_arrays: Optional[Dict[str, np.ndarray]],
+    offset_n: int,
+    n: int,
+) -> Optional[np.ndarray]:
+    if not curve_arrays or param_name not in layer.bind:
+        return None
+    b = layer.bind[param_name]
+    if b.curve not in curve_arrays:
+        return None
+    src = curve_arrays[b.curve]
+    end = offset_n + n
+    if offset_n >= len(src):
+        raw = np.full(n, src[-1] if len(src) else 0.0, dtype=np.float64)
+    elif end <= len(src):
+        raw = src[offset_n:end].astype(np.float64)
+    else:
+        seg = src[offset_n:]
+        raw = np.pad(seg, (0, end - len(src)), mode="edge").astype(np.float64)
+
+    if abs(b.power - 1.0) > 1e-6:
+        val = b.offset + b.scale * (np.maximum(0.0, raw) ** b.power)
+    else:
+        val = b.offset + b.scale * raw
+    if b.min_val is not None:
+        val = np.maximum(val, float(b.min_val))
+    if b.max_val is not None:
+        val = np.minimum(val, float(b.max_val))
+    return val
+
+
+def _apply_peak_body(mono: np.ndarray, sr: int, freq_hz: float, q: float, gain: float) -> np.ndarray:
+    if freq_hz >= sr * 0.45 or freq_hz <= 20.0:
+        return np.zeros_like(mono)
+    b, a = signal.iirpeak(freq_hz, max(0.5, q), fs=sr)
+    return (signal.lfilter(b, a, mono) * gain).astype(np.float64)
+
+
+def _render_layer(
+    layer: SfxLayerSpec,
+    sr: int,
+    rng: np.random.Generator,
+    var_scale: float = 0.0,
+    curve_arrays: Optional[Dict[str, np.ndarray]] = None,
+    offset_n: int = 0,
+) -> np.ndarray:
     """Render one procedural or sampled SFX layer into stereo (2, N)."""
     p = dict(layer.params)
     pitch_mul = float(2.0 ** (rng.normal(0.0, var_scale * 1.5) / 12.0)) if var_scale > 0 else 1.0
@@ -77,27 +159,43 @@ def _render_layer(layer: SfxLayerSpec, sr: int, rng: np.random.Generator, var_sc
         color = p.get("color", "pink")
         nl = _colored_noise(n, color, rng)
         nr = _colored_noise(n, color, rng)
-        lo = float(p.get("low_hz", 120.0)) * pitch_mul
-        hi = float(p.get("high_hz", 6500.0)) * pitch_mul
-        if hi < sr * 0.48 and lo > 25.0:
-            nl = _butter_filter(nl, sr, "band", (lo, hi))
-            nr = _butter_filter(nr, sr, "band", (lo, hi))
-        elif hi < sr * 0.48:
-            nl = _butter_filter(nl, sr, "low", hi)
-            nr = _butter_filter(nr, sr, "low", hi)
-        att = float(p.get("attack", 0.004))
-        dec = float(p.get("decay", dur * 0.35))
-        env = np.minimum(1.0, t / max(0.001, att)) * np.exp(-t / max(0.005, dec))
-        stereo = np.stack([nl * env, nr * env], axis=0).astype(np.float32)
+        cutoff_arr = _resolve_binding(layer, "cutoff_hz", curve_arrays, offset_n, n)
+        if cutoff_arr is not None:
+            lo = float(p.get("low_hz", 45.0)) * pitch_mul
+            if lo > 25.0:
+                nl = _butter_filter(nl, sr, "high", lo)
+                nr = _butter_filter(nr, sr, "high", lo)
+            att = float(p.get("attack", 0.004))
+            dec = float(p.get("decay", dur * 0.35))
+            env = np.minimum(1.0, t / max(0.001, att)) * np.exp(-t / max(0.005, dec))
+            stereo = np.stack([nl * env, nr * env], axis=0).astype(np.float32)
+            stereo = _dynamic_lowpass(stereo, sr, cutoff_arr.astype(np.float32), resonance=0.18, drive=1.0)
+        else:
+            lo = float(p.get("low_hz", 120.0)) * pitch_mul
+            hi = float(p.get("high_hz", 6500.0)) * pitch_mul
+            if hi < sr * 0.48 and lo > 25.0:
+                nl = _butter_filter(nl, sr, "band", (lo, hi))
+                nr = _butter_filter(nr, sr, "band", (lo, hi))
+            elif hi < sr * 0.48:
+                nl = _butter_filter(nl, sr, "low", hi)
+                nr = _butter_filter(nr, sr, "low", hi)
+            att = float(p.get("attack", 0.004))
+            dec = float(p.get("decay", dur * 0.35))
+            env = np.minimum(1.0, t / max(0.001, att)) * np.exp(-t / max(0.005, dec))
+            stereo = np.stack([nl * env, nr * env], axis=0).astype(np.float32)
 
     elif kind == "tonal_sweep":
-        f0 = float(p.get("start_hz", 900.0)) * pitch_mul
-        f1 = float(p.get("end_hz", 180.0)) * pitch_mul
-        curve = p.get("curve", "exp")
-        if curve == "exp":
-            f_inst = f0 * ((f1 / max(1.0, f0)) ** (t / max(1e-6, dur)))
+        freq_arr = _resolve_binding(layer, "freq_hz", curve_arrays, offset_n, n)
+        if freq_arr is not None:
+            f_inst = np.maximum(15.0, freq_arr * pitch_mul)
         else:
-            f_inst = np.linspace(f0, f1, n)
+            f0 = float(p.get("start_hz", 900.0)) * pitch_mul
+            f1 = float(p.get("end_hz", 180.0)) * pitch_mul
+            curve = p.get("curve", "exp")
+            if curve == "exp":
+                f_inst = f0 * ((f1 / max(1.0, f0)) ** (t / max(1e-6, dur)))
+            else:
+                f_inst = np.linspace(f0, f1, n)
         ph = 2.0 * np.pi * np.cumsum(f_inst) / sr
         wave = p.get("wave", "sine")
         if wave == "saw":
@@ -139,14 +237,12 @@ def _render_layer(layer: SfxLayerSpec, sr: int, rng: np.random.Generator, var_sc
         stereo = _pan_stereo(sig.astype(np.float32), layer.pan)
 
     elif kind == "whoosh":
-        # Sweeping resonant bandpass noise with stereo Doppler pan
         nl = _colored_noise(n, "pink", rng)
         nr = _colored_noise(n, "pink", rng)
         f_min = float(p.get("min_hz", 180.0)) * pitch_mul
         f_max = float(p.get("max_hz", 3600.0)) * pitch_mul
         peak_pos = float(p.get("peak_pos", 0.5))
         bell = np.sin(np.pi * np.clip(t / dur, 0.0, 1.0)) ** 1.6
-        # Block-filtered sweeping bandpass
         out = np.zeros((2, n), dtype=np.float32)
         block = 512
         for i in range(0, n, block):
@@ -204,6 +300,78 @@ def _render_layer(layer: SfxLayerSpec, sr: int, rng: np.random.Generator, var_sc
         sr_ch = _butter_filter(nr, sr, "band", (lo, hi)) * lfo_r
         fade = np.minimum(1.0, t / 0.08) * np.minimum(1.0, (dur - t) / 0.12)
         stereo = np.stack([(sl * fade).astype(np.float32), (sr_ch * fade).astype(np.float32)], axis=0)
+        cutoff_arr = _resolve_binding(layer, "cutoff_hz", curve_arrays, offset_n, n)
+        if cutoff_arr is not None:
+            stereo = _dynamic_lowpass(stereo, sr, cutoff_arr.astype(np.float32), resonance=0.2, drive=1.0)
+
+    elif kind == "pulse_train":
+        rate_arr = _resolve_binding(layer, "rate_hz", curve_arrays, offset_n, n)
+        if rate_arr is None:
+            rate_arr = np.full(n, float(p.get("rate_hz", 25.0)) * pitch_mul, dtype=np.float64)
+        else:
+            rate_arr = np.maximum(0.5, rate_arr * pitch_mul)
+        phase = np.cumsum(rate_arr / sr)
+        triggers = np.flatnonzero(np.floor(phase[1:]) > np.floor(phase[:-1])) + 1
+        pulse_ms = float(p.get("pulse_ms", 14.0))
+        att_ms = float(p.get("attack_ms", 1.2))
+        roughness = float(p.get("roughness", 0.22))
+        noise_mix = float(p.get("noise_mix", 0.48))
+        pulse_n = max(16, int((pulse_ms * 3.2 / 1000.0) * sr))
+        tp = np.arange(pulse_n, dtype=np.float64) / sr
+        tau_p = max(0.002, pulse_ms / 1000.0)
+        tau_a = max(0.0006, att_ms / 1000.0)
+        body_hz = float(p.get("body_hz", 92.0)) * pitch_mul
+        growl_hz = float(p.get("growl_hz", 240.0)) * pitch_mul
+        bark_hz = float(p.get("bark_hz", 950.0)) * pitch_mul
+        snap = float(p.get("snap", 0.28))
+        thump = (
+            np.sin(2.0 * np.pi * (body_hz * 0.9) * tp) * 0.75
+            + 0.45 * np.sin(2.0 * np.pi * (body_hz * 1.95) * tp)
+            + snap * np.exp(-tp / 0.0018)
+        ) * np.exp(-tp / tau_p) * (1.0 - np.exp(-tp / tau_a))
+        excite_l = np.zeros(n, dtype=np.float64)
+        excite_r = np.zeros(n, dtype=np.float64)
+        turb_color = str(p.get("noise_color", "pink"))
+        turb_l = _colored_noise(n, turb_color, rng).astype(np.float64)
+        turb_r = _colored_noise(n, turb_color, rng).astype(np.float64)
+        burst_env = np.exp(-tp / max(0.002, tau_p * 0.75)) * (1.0 - np.exp(-tp / tau_a))
+        for trig_i, pos in enumerate(triggers):
+            end = min(n, pos + pulse_n)
+            seg_n = end - pos
+            if seg_n <= 4:
+                continue
+            amp_j = max(0.25, 1.0 + float(rng.normal(0.0, roughness)))
+            stagger = 0.84 if (trig_i % 2 == 0) else 1.12
+            th = thump[:seg_n] * amp_j * stagger
+            be = burst_env[:seg_n] * amp_j * stagger
+            excite_l[pos:end] += (1.0 - noise_mix) * th + noise_mix * be * (0.12 + 1.25 * turb_l[pos:end])
+            excite_r[pos:end] += (1.0 - noise_mix) * th + noise_mix * be * (0.12 + 1.25 * turb_r[pos:end])
+        l_shaped = (
+            excite_l * 0.65
+            + _apply_peak_body(excite_l, sr, body_hz, float(p.get("body_q", 1.8)), 0.75)
+            + _apply_peak_body(excite_l, sr, growl_hz, float(p.get("growl_q", 1.7)), 0.90)
+            + _apply_peak_body(excite_l, sr, bark_hz, 1.3, float(p.get("bark_gain", 0.75)))
+        )
+        r_shaped = (
+            excite_r * 0.65
+            + _apply_peak_body(excite_r, sr, body_hz, float(p.get("body_q", 1.8)), 0.75)
+            + _apply_peak_body(excite_r, sr, growl_hz, float(p.get("growl_q", 1.7)), 0.90)
+            + _apply_peak_body(excite_r, sr, bark_hz, 1.3, float(p.get("bark_gain", 0.75)))
+        )
+        drive = float(p.get("drive", 2.4))
+        stereo = np.stack([l_shaped, r_shaped], axis=0).astype(np.float32)
+        stereo = (np.where(stereo >= 0.0, np.tanh(stereo * drive), np.tanh(stereo * drive * 0.78) / 0.78) / max(1.0, float(np.tanh(drive)))).astype(np.float32)
+        cutoff_arr = _resolve_binding(layer, "cutoff_hz", curve_arrays, offset_n, n)
+        if cutoff_arr is not None:
+            stereo = _dynamic_lowpass(stereo, sr, cutoff_arr.astype(np.float32), resonance=0.22, drive=1.0)
+        else:
+            cutoff_hz = float(p.get("cutoff_hz", 2400.0))
+            if cutoff_hz < sr * 0.46:
+                stereo = np.stack([
+                    _butter_filter(stereo[0], sr, "low", cutoff_hz),
+                    _butter_filter(stereo[1], sr, "low", cutoff_hz),
+                ], axis=0)
+        stereo = _pan_stereo(stereo, layer.pan)
 
     elif kind == "drone":
         f0 = float(p.get("base_hz", 55.0)) * pitch_mul
@@ -226,6 +394,10 @@ def _render_layer(layer: SfxLayerSpec, sr: int, rng: np.random.Generator, var_sc
 
     else:
         stereo = np.zeros((2, n), dtype=np.float32)
+
+    amp_arr = _resolve_binding(layer, "amp", curve_arrays, offset_n, n)
+    if amp_arr is not None:
+        stereo = (stereo * np.clip(amp_arr, 0.0, 4.0).astype(np.float32)[None, :]).astype(np.float32)
 
     gain = float(10.0 ** (layer.gain_db / 20.0))
     return (stereo * gain).astype(np.float32)
@@ -392,6 +564,10 @@ def _archetype_layers(name: str, dur: float | None, p: Dict[str, Any]) -> List[S
             SfxLayerSpec(name="turbine_air", kind="granular_texture", duration_sec=d, gain_db=-10.0, params={"color": "pink", "low_hz": 250, "high_hz": 2200, "mod_hz": 8.0}),
         ]
 
+    if a == "engine_start":
+        layers, _ = _engine_start_recipe(dur, p)
+        return layers
+
     if a == "bass_boom":
         d = dur or 2.2
         return [
@@ -401,6 +577,176 @@ def _archetype_layers(name: str, dur: float | None, p: Dict[str, Any]) -> List[S
     raise ValueError(f"Unknown SFX archetype: {name!r}. Available: {', '.join(SFX_ARCHETYPES)}")
 
 
+def _engine_start_recipe(dur: float | None, p: Dict[str, Any]) -> Tuple[List[SfxLayerSpec], Dict[str, CurveSpec]]:
+    d = float(dur or 4.6)
+    cylinders = float(p.get("cylinders", 4.0))
+    idle_rpm = float(p.get("idle_rpm", 820.0))
+    flare_rpm = float(p.get("flare_rpm", 2250.0))
+    crank_sec = min(d * 0.45, float(p.get("crank_sec", 1.32)))
+    firing_scale = cylinders / 120.0
+
+    rpm_points: List[CurvePointSpec] = [
+        CurvePointSpec(t=0.0, value=0.0),
+        CurvePointSpec(t=0.05, value=190.0),
+    ]
+    n_cranks = max(4, int(round((crank_sec - 0.12) / 0.14)))
+    for i in range(n_cranks):
+        t_c = 0.08 + i * ((crank_sec - 0.12) / n_cranks)
+        rpm_points.append(CurvePointSpec(t=round(t_c, 3), value=115.0 if i % 2 == 0 else 210.0))
+    rpm_points.extend([
+        CurvePointSpec(t=round(crank_sec, 3), value=240.0),
+        CurvePointSpec(t=round(min(d, crank_sec + 0.34), 3), value=flare_rpm),
+        CurvePointSpec(t=round(min(d, crank_sec + 0.92), 3), value=idle_rpm * 1.18),
+        CurvePointSpec(t=round(min(d, crank_sec + 1.45), 3), value=idle_rpm * 0.94),
+        CurvePointSpec(t=d, value=idle_rpm),
+    ])
+
+    curves: Dict[str, CurveSpec] = {
+        "rpm": CurveSpec(points=rpm_points, jitter=0.055, jitter_hz=7.0, smooth_ms=10.0),
+        "starter_gate": CurveSpec(
+            points=[
+                CurvePointSpec(t=0.03, value=0.0),
+                CurvePointSpec(t=0.06, value=1.0),
+                CurvePointSpec(t=max(0.1, crank_sec - 0.08), value=1.0),
+                CurvePointSpec(t=crank_sec, value=0.0),
+                CurvePointSpec(t=d, value=0.0),
+            ],
+            smooth_ms=4.0,
+        ),
+        "combustion_gate": CurveSpec(
+            points=[
+                CurvePointSpec(t=0.0, value=0.0),
+                CurvePointSpec(t=max(0.1, crank_sec - 0.18), value=0.0),
+                CurvePointSpec(t=max(0.15, crank_sec - 0.06), value=0.45),
+                CurvePointSpec(t=min(d, crank_sec + 0.06), value=1.0),
+                CurvePointSpec(t=max(crank_sec + 0.1, d - 0.35), value=1.0),
+                CurvePointSpec(t=d, value=0.0),
+            ],
+            smooth_ms=10.0,
+        ),
+    }
+
+    layers = [
+        SfxLayerSpec(
+            name="ignition_click",
+            kind="noise_burst",
+            offset_sec=0.015,
+            duration_sec=0.045,
+            gain_db=-4.0,
+            params={"color": "white", "low_hz": 1200.0, "high_hz": 6200.0, "attack": 0.001, "decay": 0.012},
+        ),
+        SfxLayerSpec(
+            name="starter_gear_whir",
+            kind="granular_texture",
+            duration_sec=crank_sec + 0.02,
+            gain_db=-1.5,
+            params={"color": "pink", "low_hz": 240.0, "high_hz": 1800.0, "mod_hz": 5.5},
+            bind={"amp": CurveBindingSpec(curve="starter_gate", scale=1.0)},
+        ),
+        SfxLayerSpec(
+            name="crank_compression",
+            kind="pulse_train",
+            duration_sec=crank_sec + 0.04,
+            gain_db=-1.5,
+            params={
+                "body_hz": 92.0,
+                "body_q": 1.2,
+                "growl_hz": 290.0,
+                "growl_q": 1.2,
+                "bark_hz": 920.0,
+                "bark_gain": 0.45,
+                "pulse_ms": 48.0,
+                "attack_ms": 14.0,
+                "snap": 0.0,
+                "noise_mix": 0.88,
+                "noise_color": "pink",
+                "roughness": 0.18,
+                "drive": 1.8,
+                "cutoff_hz": 1600.0,
+            },
+            bind={
+                "rate_hz": CurveBindingSpec(curve="rpm", scale=firing_scale * 0.65, min_val=2.0),
+                "amp": CurveBindingSpec(curve="starter_gate", scale=1.0),
+            },
+        ),
+        SfxLayerSpec(
+            name="combustion_exhaust",
+            kind="pulse_train",
+            duration_sec=d,
+            gain_db=1.5,
+            params={
+                "body_hz": 86.0,
+                "body_q": 1.5,
+                "growl_hz": 280.0,
+                "growl_q": 1.5,
+                "bark_hz": 1250.0,
+                "bark_gain": 1.15,
+                "pulse_ms": 14.0,
+                "attack_ms": 1.6,
+                "snap": 0.22,
+                "noise_mix": 0.65,
+                "noise_color": "pink",
+                "roughness": 0.30,
+                "drive": 3.1,
+            },
+            bind={
+                "rate_hz": CurveBindingSpec(curve="rpm", scale=firing_scale, min_val=5.0),
+                "cutoff_hz": CurveBindingSpec(curve="rpm", scale=1.65, offset=950.0, min_val=1200.0, max_val=5200.0),
+                "amp": CurveBindingSpec(curve="combustion_gate", scale=1.0),
+            },
+            fx=[
+                FxUnitSpec(type="highpass", params={"cutoff_hz": 48.0}),
+                FxUnitSpec(type="peak_eq", params={"freq_hz": 135.0, "gain_db": -3.5, "q": 0.9}),
+            ],
+        ),
+        SfxLayerSpec(
+            name="exhaust_roar_air",
+            kind="noise_burst",
+            duration_sec=d,
+            gain_db=-3.5,
+            params={"color": "pink", "low_hz": 160.0, "attack": 0.01, "decay": d * 2.0},
+            bind={
+                "cutoff_hz": CurveBindingSpec(curve="rpm", scale=1.45, offset=700.0, min_val=950.0, max_val=4800.0),
+                "amp": CurveBindingSpec(curve="combustion_gate", scale=1.0),
+            },
+        ),
+        SfxLayerSpec(
+            name="valvetrain_tick",
+            kind="pulse_train",
+            duration_sec=d,
+            gain_db=-5.0,
+            params={
+                "body_hz": 2200.0,
+                "body_q": 1.3,
+                "growl_hz": 3600.0,
+                "growl_q": 1.3,
+                "bark_hz": 1500.0,
+                "bark_gain": 0.65,
+                "pulse_ms": 3.5,
+                "noise_mix": 0.88,
+                "noise_color": "white",
+                "roughness": 0.25,
+                "drive": 1.5,
+                "cutoff_hz": 6000.0,
+            },
+            bind={
+                "rate_hz": CurveBindingSpec(curve="rpm", scale=firing_scale, min_val=4.0),
+                "amp": CurveBindingSpec(curve="combustion_gate", scale=1.0),
+            },
+            fx=[FxUnitSpec(type="highpass", params={"cutoff_hz": 900.0})],
+        ),
+    ]
+    return layers, curves
+
+
+def _archetype_recipe(
+    name: str, dur: float | None, p: Dict[str, Any]
+) -> Tuple[List[SfxLayerSpec], Dict[str, CurveSpec]]:
+    if name.lower().strip() == "engine_start":
+        return _engine_start_recipe(dur, p)
+    return _archetype_layers(name, dur, p), {}
+
+
 def render_sfx_asset(spec: SfxAssetSpec, variation_index: int = 0) -> np.ndarray:
     """Render a multi-layer SFX asset (and optional variation) into stereo (2, N) float32."""
     sr = spec.sample_rate
@@ -408,36 +754,44 @@ def render_sfx_asset(spec: SfxAssetSpec, variation_index: int = 0) -> np.ndarray
     var_scale = spec.variation_amount if variation_index > 0 else 0.0
 
     layers: List[SfxLayerSpec] = []
+    merged_curves: Dict[str, CurveSpec | List[CurvePointSpec]] = {}
     if spec.archetype:
-        layers.extend(_archetype_layers(spec.archetype, spec.duration_sec, spec.params))
+        arch_layers, arch_curves = _archetype_recipe(spec.archetype, spec.duration_sec, spec.params)
+        merged_curves.update(arch_curves)
+        layers.extend(arch_layers)
+    merged_curves.update(spec.curves)
     layers.extend(spec.layers)
 
     if not layers:
         raise ValueError(f"SFX asset {spec.name!r} has neither an archetype nor custom layers.")
 
-    # Render each layer and place onto master buffer
-    rendered: List[Tuple[int, np.ndarray]] = []
     total_samples = 0
     for layer in layers:
-        audio = _render_layer(layer, sr, rng, var_scale=var_scale)
-        # Apply per-layer FX if specified
+        offset_n = int(max(0.0, layer.offset_sec) * sr)
+        dur_n = int(max(0.015, layer.duration_sec * 1.25) * sr)
+        total_samples = max(total_samples, offset_n + dur_n)
+
+    curve_arrays = _eval_curves(merged_curves, total_samples, sr, rng)
+
+    rendered: List[Tuple[int, np.ndarray]] = []
+    final_samples = 0
+    for layer in layers:
+        offset_n = int(max(0.0, layer.offset_sec) * sr)
+        audio = _render_layer(layer, sr, rng, var_scale=var_scale, curve_arrays=curve_arrays, offset_n=offset_n)
         if layer.fx:
             from ..fx.rack import apply_fx_chain
             audio = apply_fx_chain(audio, sr, layer.fx)
-        offset_n = int(max(0.0, layer.offset_sec) * sr)
         rendered.append((offset_n, audio))
-        total_samples = max(total_samples, offset_n + audio.shape[1])
+        final_samples = max(final_samples, offset_n + audio.shape[1])
 
-    mix = np.zeros((2, total_samples), dtype=np.float32)
+    mix = np.zeros((2, final_samples), dtype=np.float32)
     for offset_n, audio in rendered:
         mix[:, offset_n:offset_n + audio.shape[1]] += audio
 
-    # Asset-level FX rack
     if spec.fx:
         from ..fx.rack import apply_fx_chain
         mix = apply_fx_chain(mix, sr, spec.fx)
 
-    # Loudness normalize & true-peak limit
     from ..fx.mastering import master_audio
     mix = master_audio(
         mix,

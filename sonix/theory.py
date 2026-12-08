@@ -105,11 +105,9 @@ def parse_chord(symbol: str, default_octave: int = 4, inversion: int = 0, spread
     If a trailing octave digit is attached to a simple note (e.g. 'C4'), returns [note_to_midi].
     """
     s = symbol.strip()
-    # Check if it's a single note with octave first (e.g. C4, Eb3)
     if _NOTE_RE.match(s):
         return [note_to_midi(s)]
 
-    # Optional explicit octave suffix like "Cmaj7@3"
     if "@" in s:
         s, oct_str = s.rsplit("@", 1)
         default_octave = int(oct_str)
@@ -127,17 +125,14 @@ def parse_chord(symbol: str, default_octave: int = 4, inversion: int = 0, spread
     root_midi = (default_octave + 1) * 12 + NOTE_TO_SEMITONE[root_name]
     notes = [root_midi + iv for iv in CHORD_INTERVALS[quality]]
 
-    # Apply inversion
     for _ in range(max(0, inversion)):
         notes[0] += 12
         notes.sort()
 
-    # Optional open/drop-2 spread voicing for richer pads/keys
     if spread and len(notes) >= 3:
         notes[-2] -= 12
         notes.sort()
 
-    # Slash chord bass note
     if bass_name:
         bass_semi = NOTE_TO_SEMITONE[bass_name[0].upper() + bass_name[1:]]
         bass_midi = (default_octave) * 12 + bass_semi
@@ -174,7 +169,6 @@ def humanize_timing_and_velocity(
     if rng is None:
         rng = np.random.default_rng()
 
-    # 16th-note swing: delay odd 16th notes (0.25, 0.75 of a beat)
     swing_sec = 0.0
     if swing > 0.0:
         sub = (beat_pos * 4.0) % 2.0
@@ -214,7 +208,6 @@ def beat_to_sec(beat: float, default_bpm: float, tempo_map: Optional[List] = Non
     xs = [float(pt.beat) for pt in pts]
     ys = [max(20.0, min(300.0, float(pt.value))) for pt in pts]
 
-    # Integrate 60 / bpm(u) from u=0 to u=b over piecewise-linear segments
     knots = [0.0] + [x for x in xs if 0.0 < x < b] + [b]
     total_sec = 0.0
     for b0, b1 in zip(knots[:-1], knots[1:]):
@@ -226,7 +219,6 @@ def beat_to_sec(beat: float, default_bpm: float, tempo_map: Optional[List] = Non
         if abs(v1 - v0) < 1e-4:
             total_sec += db * (60.0 / v0)
         else:
-            # Exact integral of 60 / (v0 + (v1-v0)*u) du over [0, db]
             total_sec += 60.0 * db * float(np.log(v1 / v0)) / (v1 - v0)
     return total_sec
 

@@ -113,13 +113,10 @@ class InstrumentSpec(BaseModel):
     preset: str = "warm_pad"
     params: Dict[str, Any] = Field(default_factory=dict)
     layers: List[InstrumentLayerSpec] = Field(default_factory=list, description="Optional multi-engine layers blended into one custom hybrid instrument")
-    # For sampler engine
     sample_path: Optional[str] = None
     sample_map: Dict[str, str] = Field(default_factory=dict)
     root_note: Union[str, int] = "C4"
-    # For soundfont engine (.sf2/.sf3)
     soundfont_path: Optional[str] = None
-    # For vst3 engine
     plugin_path: Optional[str] = None
 
 
@@ -217,19 +214,44 @@ class MusicProjectSpec(BaseModel):
     master: MasterSpec = Field(default_factory=MasterSpec)
 
 
+class CurvePointSpec(BaseModel):
+    """Single time-value breakpoint for a shared SFX physical parameter curve."""
+    t: float = Field(..., ge=0.0)
+    value: float
+
+
+class CurveSpec(BaseModel):
+    """Shared time-varying physical parameter curve with optional mechanical jitter & smoothing."""
+    points: List[CurvePointSpec] = Field(default_factory=list)
+    jitter: float = Field(0.0, ge=0.0, le=0.5)
+    jitter_hz: float = Field(6.0, gt=0.1)
+    smooth_ms: float = Field(15.0, ge=0.0)
+
+
+class CurveBindingSpec(BaseModel):
+    """Maps a named shared asset curve to a target layer parameter."""
+    curve: str
+    scale: float = 1.0
+    offset: float = 0.0
+    power: float = 1.0
+    min_val: Optional[float] = None
+    max_val: Optional[float] = None
+
+
 class SfxLayerSpec(BaseModel):
     """One sound design layer in a multi-layer SFX asset."""
     name: str = "layer"
     kind: Literal[
         "sub_drop", "noise_burst", "tonal_sweep", "metallic_ring",
         "granular_texture", "crackles", "modal_hit", "whoosh",
-        "fm_zap", "sample", "drone"
+        "fm_zap", "sample", "drone", "pulse_train"
     ] = "noise_burst"
     offset_sec: float = Field(0.0, ge=0.0)
     duration_sec: float = Field(1.0, gt=0.01)
     gain_db: float = 0.0
     pan: float = Field(0.0, ge=-1.0, le=1.0)
     params: Dict[str, Any] = Field(default_factory=dict)
+    bind: Dict[str, CurveBindingSpec] = Field(default_factory=dict)
     fx: List[FxUnitSpec] = Field(default_factory=list)
 
 
@@ -242,11 +264,12 @@ class SfxAssetSpec(BaseModel):
             "Built-in SFX archetype: cinematic_impact, explosion, whoosh, laser, "
             "plasma_blast, ui_click, ui_confirm, ui_error, sword_clash, magic_cast, "
             "footstep_gravel, footstep_wood, thunder, rain_loop, wind_loop, fire_loop, "
-            "sci_fi_door, riser, downlifter, glitch_burst, engine_hum, bass_boom"
+            "sci_fi_door, riser, downlifter, glitch_burst, engine_hum, engine_start, bass_boom"
         ),
     )
     duration_sec: Optional[float] = None
     params: Dict[str, Any] = Field(default_factory=dict)
+    curves: Dict[str, Union[List[CurvePointSpec], CurveSpec]] = Field(default_factory=dict)
     layers: List[SfxLayerSpec] = Field(default_factory=list)
     fx: List[FxUnitSpec] = Field(default_factory=list)
     target_lufs: float = -16.0

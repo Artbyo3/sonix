@@ -23,7 +23,6 @@ def apply_stereo_width(audio: np.ndarray, width: float = 1.0) -> np.ndarray:
 def _apply_tape_saturation(audio: np.ndarray, drive: float = 0.3, mix: float = 1.0) -> np.ndarray:
     """Warm asymmetric tape/tube saturation with subtle even harmonics."""
     d = 1.0 + float(np.clip(drive, 0.0, 1.0)) * 4.5
-    # Slight DC bias creates warm 2nd-order even harmonics, then removed via highpass/mean
     biased = audio * d + 0.08 * (d - 1.0)
     sat = np.tanh(biased) / np.tanh(d)
     sat -= np.mean(sat, axis=1, keepdims=True)
@@ -45,7 +44,6 @@ def _apply_ping_pong_delay(
     m = float(np.clip(mix, 0.0, 1.0))
     n = audio.shape[1]
 
-    # Lowpass filter for dark analog repeats
     b, a = signal.butter(1, np.clip(damping_hz / (sr * 0.5), 0.01, 0.95), btype="low")
     mono_in = 0.5 * (audio[0] + audio[1])
 
@@ -78,7 +76,6 @@ def _generate_procedural_ir(sr: int, style: str = "hall", decay_sec: float = 2.0
     t = np.arange(n, dtype=np.float64) / sr
 
     ir = np.zeros((2, n), dtype=np.float64)
-    # Early reflections
     er_times = [0.011, 0.019, 0.029, 0.041, 0.053, 0.071] if style != "room" else [0.006, 0.011, 0.018, 0.027]
     for idx, et in enumerate(er_times):
         pos = int(et * sr)
@@ -87,13 +84,11 @@ def _generate_procedural_ir(sr: int, style: str = "hall", decay_sec: float = 2.0
             ir[idx % 2, pos] += amp
             ir[(idx + 1) % 2, min(n - 1, pos + int(0.002 * sr))] += amp * 0.6
 
-    # Diffuse exponentially decaying stereo tail
     tau = decay_sec / 6.0
     env = (1.0 - np.exp(-t / 0.015)) * np.exp(-t / max(0.05, tau))
     nl = rng.normal(0.0, 1.0, n)
     nr = rng.normal(0.0, 1.0, n)
 
-    # High-frequency damping
     cut = np.clip(9500.0 * (1.0 - 0.72 * damping), 1200.0, sr * 0.45)
     b, a = signal.butter(2, cut / (sr * 0.5), btype="low")
     nl = signal.lfilter(b, a, nl)
@@ -101,7 +96,6 @@ def _generate_procedural_ir(sr: int, style: str = "hall", decay_sec: float = 2.0
 
     ir[0] += nl * env * 0.35
     ir[1] += nr * env * 0.35
-    # Normalize by total L2 energy per channel so convolution stays at unity gain
     energy = np.sqrt(0.5 * (np.sum(ir[0] ** 2) + np.sum(ir[1] ** 2))) + 1e-9
     return (ir / energy * 0.75).astype(np.float32)
 
@@ -141,10 +135,8 @@ def apply_sidechain(
     n = min(target.shape[1], trigger.shape[1])
     trig_mono = np.max(np.abs(trigger[:, :n]), axis=0).astype(np.float64)
 
-    # Smooth attack/release envelope follower
     att_coeff = np.exp(-1.0 / max(1.0, spec.attack_ms * 0.001 * sr))
     rel_coeff = np.exp(-1.0 / max(1.0, spec.release_ms * 0.001 * sr))
-    # Block-decimated envelope for speed (64 samples = 1.3ms resolution at 48kHz)
     hop = 64
     n_blocks = (n + hop - 1) // hop
     env_blk = np.zeros(n_blocks, dtype=np.float64)
@@ -203,13 +195,11 @@ def _apply_ott_multiband(
     mid = (audio - lo - hi).astype(np.float32)
 
     def _ott_band(band: np.ndarray, thresh_down: float, thresh_up: float) -> np.ndarray:
-        # Fast RMS envelope (~15ms window)
         win = max(64, int(0.015 * sr))
         ker = np.ones(win, dtype=np.float32) / float(win)
         mono_sq = 0.5 * (band[0] ** 2 + band[1] ** 2)
         rms = np.sqrt(np.maximum(1e-10, np.convolve(mono_sq, ker, mode="same")))
         db = 20.0 * np.log10(rms + 1e-7)
-        # Downward compression above thresh_down (4:1) + upward expansion/boost below thresh_up
         gain_db = np.zeros_like(db)
         over = db > thresh_down
         gain_db[over] = -(db[over] - thresh_down) * 0.75
@@ -311,7 +301,6 @@ def _apply_amp_sim(
 ) -> np.ndarray:
     """Tube amp overdrive + speaker cabinet tone shaping (twin, marshall, fuzz, bass_8x10, radio, lo_fi)."""
     g = 1.0 + max(0.0, float(drive)) * 12.0
-    # Asymmetric tube soft-clipping (warm even + odd harmonics)
     x = audio * g
     wet = np.where(x >= 0.0, np.tanh(x), np.tanh(x * 0.85) / 0.85).astype(np.float32)
     wet /= max(1.0, float(np.tanh(g)) * 1.1)
@@ -344,7 +333,7 @@ def _apply_amp_sim(
             pb.PeakFilter(cutoff_frequency_hz=1600.0, gain_db=4.5, q=1.2),
             pb.LowpassFilter(cutoff_frequency_hz=2600.0),
         ])
-    else:  # "twin" clean/warm sparkling American combo
+    else:
         board = pb.Pedalboard([
             pb.HighpassFilter(cutoff_frequency_hz=85.0),
             pb.PeakFilter(cutoff_frequency_hz=420.0, gain_db=-2.0, q=1.0),
@@ -370,7 +359,6 @@ def _apply_tape_wobble(
     if n < 32:
         return audio
     t = np.arange(n, dtype=np.float64) / sr
-    # Fractional sample delay modulation (in samples)
     max_wow_samp = float(np.clip(wow_depth, 0.0, 1.0)) * 0.0045 * sr
     max_flut_samp = float(np.clip(flutter_depth, 0.0, 1.0)) * 0.0008 * sr
     delay = (
@@ -432,7 +420,6 @@ def _apply_shimmer_reverb(
     """Ethereal octave-up (+12 semitones) shimmer reverb for ambient, shoegaze, and cinematic tails."""
     n = audio.shape[1]
     base_rev = _apply_convolution_reverb(audio, sr, style="hall", decay_sec=decay_sec, damping=0.42, mix=1.0)
-    # Octave-up pitch shift via 2x resample + mirror-pad back to original length
     half_n = max(16, n // 2)
     up_l = np.interp(np.linspace(0, n - 1, half_n), np.arange(n), base_rev[0]).astype(np.float32)
     up_r = np.interp(np.linspace(0, n - 1, half_n), np.arange(n), base_rev[1]).astype(np.float32)

@@ -16,7 +16,6 @@ def import_midi_to_spec(midi_path: str | Path, name: str | None = None) -> Music
     tpb = mid.ticks_per_beat or 480
     bpm = 120.0
 
-    # Extract initial tempo
     for tr in mid.tracks:
         for msg in tr:
             if msg.type == "set_tempo":

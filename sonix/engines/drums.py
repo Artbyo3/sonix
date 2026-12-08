@@ -68,7 +68,6 @@ def _render_soundfont_drum_oneshot(voice: str, sr: int, kit: str) -> np.ndarray 
         return None
     audio = (audio / peak * 0.92).astype(np.float32)
     if kit == "breakbeat":
-        # Warm vintage sampler tape crunch
         audio = (np.tanh(audio * 1.8) / np.tanh(1.8)).astype(np.float32)
     _ACOUSTIC_HIT_CACHE[key] = audio
     return audio.copy()
@@ -90,11 +89,9 @@ def render_drum_hit(
     v = voice.lower().strip()
     vel = float(np.clip(velocity, 0.05, 1.0))
 
-    # Real multi-sampled acoustic/breakbeat kits backed by cached FluidSynth one-shots
     if kit in ("breakbeat", "acoustic") and v not in ("808", "cinematic_boom"):
         real_hit = _render_soundfont_drum_oneshot(v, sr, kit)
         if real_hit is not None:
-            # Round-robin micro-variation (+/-1.5% pitch & subtle tone shift) to prevent machine-gunning
             rr_rate = float(rng.uniform(0.985, 1.015))
             n_src = real_hit.shape[1]
             n_rr = max(16, int(round(n_src / rr_rate)))
@@ -115,7 +112,6 @@ def render_drum_hit(
         f_inst = f_end + (f_start - f_end) * np.exp(-t / pitch_tau)
         phase = 2.0 * np.pi * np.cumsum(f_inst) / sr
         body = np.sin(phase) * np.exp(-t / (dur * 0.34))
-        # Beater click transient
         click_n = min(n, int(0.012 * sr))
         click = np.zeros(n, dtype=np.float64)
         click[:click_n] = _bp(rng.normal(0, 1, click_n), sr, 1400, 4800) * np.exp(-np.arange(click_n) / (0.0025 * sr))
@@ -152,7 +148,6 @@ def render_drum_hit(
             0.7 * np.sin(2.0 * np.pi * np.cumsum(f_sweep) / sr) * np.exp(-t / 0.055)
             + 0.35 * np.sin(2.0 * np.pi * (f1 * 1.78) * t) * np.exp(-t / 0.035)
         )
-        # Snare wires (stereo uncorrelated noise)
         noise_l = _bp(rng.normal(0, 1, n), sr, 1200, 9500 if kit != "lofi" else 4200)
         noise_r = _bp(rng.normal(0, 1, n), sr, 1200, 9500 if kit != "lofi" else 4200)
         wire_env = np.exp(-t / (dur * 0.32))
@@ -259,5 +254,4 @@ def render_drum_hit(
         right = np.tanh((body + rumble_r + hit) * 1.6) * vel
         return np.stack([left.astype(np.float32), right.astype(np.float32)], axis=0)
 
-    # Fallback to kick
     return render_drum_hit("kick", velocity, sr, kit=kit, params=p, rng=rng)

@@ -219,7 +219,6 @@ def _render_clip_audio(clip: AudioClipSpec, sr: int, bpm: float) -> np.ndarray:
     audio = load_audio_stereo(clip.path, sr)
     sec_per_beat = 60.0 / bpm
 
-    # Manual start/end trim
     if clip.start_sec > 0.0 or clip.end_sec is not None:
         s_i = max(0, int(clip.start_sec * sr))
         e_i = int(clip.end_sec * sr) if clip.end_sec is not None else audio.shape[1]
@@ -282,7 +281,6 @@ def _expand_drum_variations(patterns: List[PatternStepSpec], seed: int) -> List[
         for rep in range(max(1, pat.repeat)):
             chars = list(pat.pattern)
             rep_start = pat.start_beat + rep * pat_beats
-            # Subtle organic variation on repeats after the first bar
             if pat.variation > 0.0 and rep > 0:
                 for i, ch in enumerate(chars):
                     if ch == "." and rng.random() < pat.variation * 0.14:
@@ -291,7 +289,6 @@ def _expand_drum_variations(patterns: List[PatternStepSpec], seed: int) -> List[
                         chars[i] = "." if rng.random() < 0.5 else "o"
                     elif ch == "x" and rng.random() < pat.variation * 0.18:
                         chars[i] = "X" if rng.random() < 0.5 else "o"
-            # Automatic pickup fill on the final beat of every Nth bar
             if pat.fill_every_bars > 0:
                 end_bar = int(round((rep_start + pat_beats) / 4.0))
                 if end_bar > 0 and (end_bar % pat.fill_every_bars == 0):
@@ -348,11 +345,9 @@ def _render_track_dry(
     tempo_map: Optional[List] = None,
 ) -> np.ndarray:
     """Render all notes, patterns, layers, and audio clips for a single track into a stereo (2, total_samples) buffer."""
-    # Expand organic drum pattern variations & fills before rendering
     if track.patterns and any(p.variation > 0.0 or p.fill_every_bars > 0 for p in track.patterns):
         track = track.model_copy(update={"patterns": _expand_drum_variations(track.patterns, int(rng.integers(0, 1_000_000)))})
 
-    # Native Multi-Engine Instrument Layering (custom hybrid instruments!)
     if track.instrument.layers:
         buf = np.zeros((2, total_samples), dtype=np.float32)
         for li, layer in enumerate(track.instrument.layers):
@@ -387,7 +382,6 @@ def _render_track_dry(
     else:
         buf = np.zeros((2, total_samples), dtype=np.float32)
 
-    # 0. Render timeline audio clips (vocals, loops, foley, rewind ghosts)
     for cl in track.clips:
         clip_bpm = bpm_at_beat(cl.beat, bpm, tempo_map)
         clip_audio = _render_clip_audio(cl, sr, clip_bpm)
@@ -399,7 +393,6 @@ def _render_track_dry(
     if inst.engine == "soundfont":
         return buf
 
-    # 1. Render compact step-sequencer patterns (drums or sampler)
     for pat in track.patterns:
         step_beats = 1.0 / max(0.25, pat.steps_per_beat)
         for rep in range(max(1, pat.repeat)):
@@ -437,7 +430,6 @@ def _render_track_dry(
                     end = min(total_samples, pos + clip.shape[1])
                     buf[:, pos:end] += clip[:, :end - pos]
 
-    # 2. Render note/chord/SFX events
     for ev in track.notes:
         cur_bpm = bpm_at_beat(ev.beat, bpm, tempo_map)
         start_s_raw = beat_to_sec(ev.beat, bpm, tempo_map)
@@ -493,7 +485,6 @@ def _render_track_dry(
                 buf[:, pos:end] += clip[:, :end - pos]
             continue
 
-        # Pitch-based engines: synth or sampler
         if isinstance(ev.pitch, str) and not ev.pitch.isdigit():
             from ..theory import parse_chord
             pitches = parse_chord(ev.pitch, default_octave=ev.octave, inversion=ev.inversion, spread=ev.spread)
@@ -581,14 +572,12 @@ def render_project(
         if (t.solo if any_solo else not t.mute)
     ]
 
-    # Preflight check FluidSynth & SoundFont before spending CPU rendering any track
     preflight_soundfont(active_tracks)
 
     cache_path = Path(cache_dir) if cache_dir else None
     if cache_path:
         cache_path.mkdir(parents=True, exist_ok=True)
 
-    # Pass 1: Render dry + per-track FX + automation in parallel across CPU cores (with optional stem cache)
     def _render_one_track(idx_tr: Tuple[int, TrackSpec]) -> Tuple[str, np.ndarray]:
         idx, tr = idx_tr
         tr_seed = project.seed + idx * 1009
@@ -623,7 +612,6 @@ def render_project(
             name, buf = _render_one_track((idx, tr))
             track_buffers[name] = buf
 
-    # Pass 2: Apply sidechain ducking between tracks
     for tr in active_tracks:
         if tr.sidechain and tr.sidechain.source_track in track_buffers:
             track_buffers[tr.name] = apply_sidechain(
@@ -633,7 +621,6 @@ def render_project(
                 tr.sidechain,
             )
 
-    # Pass 3: Volume, Pan, and Send Buses
     bus_inputs: Dict[str, np.ndarray] = {
         b.name: np.zeros((2, total_samples), dtype=np.float32) for b in project.buses
     }
@@ -651,7 +638,6 @@ def render_project(
                 send_gain = float(10.0 ** (send_db / 20.0))
                 bus_inputs[bus_name] += staged * send_gain
 
-    # Pass 4: Process Send/Return Buses and sum into Master
     for bus in project.buses:
         bus_wet = apply_fx_chain(bus_inputs[bus.name], sr, bus.fx, bpm=bpm)
         bus_gain = float(10.0 ** (bus.volume_db / 20.0))
@@ -659,7 +645,6 @@ def render_project(
         stems[f"bus_{bus.name}"] = bus_out
         master_mix += bus_out
 
-    # Pass 5: Studio Mastering Chain
     m = project.master
     mastered = master_audio(
         master_mix,
@@ -698,6 +683,5 @@ def export_audio(audio: np.ndarray, sr: int, output_path: str | Path, subtype: s
                 tmp_wav.unlink()
         return out
 
-    # Default WAV
     sf.write(str(out), audio.T, sr, subtype=subtype)
     return out

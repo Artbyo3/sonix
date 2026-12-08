@@ -98,7 +98,6 @@ def cmd_sfx(args: argparse.Namespace) -> None:
             assets = [asset]
             default_sr = asset.sample_rate
     else:
-        # Quick archetype CLI mode: `sonix sfx cinematic_impact -o out.wav`
         asset = SfxAssetSpec(
             name=args.source,
             archetype=args.source,
@@ -148,7 +147,7 @@ def cmd_presets(_args: argparse.Namespace) -> None:
         "sfx_layer_kinds": [
             "sub_drop", "noise_burst", "tonal_sweep", "metallic_ring",
             "granular_texture", "crackles", "modal_hit", "whoosh",
-            "fm_zap", "sample", "drone",
+            "fm_zap", "sample", "drone", "pulse_train",
         ],
         "fx_units": [
             "highpass", "lowpass", "peak_eq", "low_shelf", "high_shelf",

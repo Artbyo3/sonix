@@ -23,10 +23,8 @@ def load_audio_stereo(path: str | Path, target_sr: int) -> np.ndarray:
 
     try:
         data, sr = sf.read(p, dtype="float32", always_2d=True)
-        # sf.read returns (N, C) -> transpose to (C, N)
         audio = data.T
     except Exception:
-        # Fallback to librosa (handles MP3/M4A via audioread/ffmpeg)
         import librosa
         audio, sr = librosa.load(p, sr=None, mono=False)
         if audio.ndim == 1:
@@ -123,7 +121,6 @@ def render_sampler_note(
     p = dict(params or {})
     audio = load_audio_stereo(sample_path, sr)
 
-    # Optional beat-synced or transient-detected breakbeat slicing
     if "slice_index" in p:
         idx = int(p["slice_index"])
         if p.get("auto_slice", False):
@@ -139,7 +136,6 @@ def render_sampler_note(
             s_i = idx % n_slices
             audio = audio[:, s_i * step:min(audio.shape[1], (s_i + 1) * step)]
     else:
-        # Optional manual slice/trim
         start_s = float(p.get("start_sec", 0.0))
         end_s = p.get("end_sec", None)
         s_idx = max(0, int(start_s * sr))
@@ -149,7 +145,6 @@ def render_sampler_note(
     if p.get("reverse", False):
         audio = audio[:, ::-1].copy()
 
-    # Pitch shift relative to root_note (unless one_shot unpitched)
     if not p.get("unpitched", False):
         root_midi = note_to_midi(root_note)
         semis = float(midi_note) - float(root_midi) + float(p.get("transpose", 0.0))
@@ -161,7 +156,6 @@ def render_sampler_note(
         else:
             audio = _pitch_shift_resample(audio, semis)
 
-    # Granular cloud mode
     if p.get("granular", False):
         audio = _granular_cloud(
             audio,
@@ -173,7 +167,6 @@ def render_sampler_note(
             rng=rng,
         )
 
-    # Loop or one-shot
     one_shot = bool(p.get("one_shot", False))
     attack = float(p.get("attack", 0.003))
     decay = float(p.get("decay", 0.1))

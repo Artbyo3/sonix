@@ -34,7 +34,6 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
     crest_db = round(peak_db - rms_db, 2)
     clipped_samples = int(np.sum(np.abs(audio) >= 0.999))
 
-    # Integrated LUFS
     meter = pyln.Meter(sr)
     if n >= int(0.45 * sr):
         lufs_val = float(meter.integrated_loudness(audio.T.astype(np.float64)))
@@ -42,7 +41,6 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
     else:
         lufs = None
 
-    # Stereo correlation & width
     l, r = audio[0].astype(np.float64), audio[1].astype(np.float64)
     denom = (np.sqrt(np.sum(l * l)) * np.sqrt(np.sum(r * r))) + 1e-12
     phase_corr = round(float(np.sum(l * r) / denom), 3)
@@ -50,7 +48,6 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
     side_rms = float(np.sqrt(np.mean((0.5 * (l - r)) ** 2)))
     stereo_width_ratio = round(side_rms / mid_rms, 3)
 
-    # 7-band spectral balance (% of total energy + dB relative to full spectrum)
     mono = 0.5 * (l + r)
     spec = np.abs(np.fft.rfft(mono)) ** 2
     freqs = np.fft.rfftfreq(len(mono), d=1.0 / sr)
@@ -62,7 +59,6 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
         e = float(np.sum(spec[mask]))
         bands_pct[name] = round(100.0 * e / total_energy, 2)
 
-    # Actionable warnings for agent mix-feedback loop
     warnings: List[str] = []
     if peak < 1e-4:
         warnings.append("silent_output: Audio is essentially silent.")
@@ -90,7 +86,6 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
             "open lowpass filters, lift hats/leads, or boost 3 kHz."
         )
 
-    # Musical variety & structure diagnostics (section dynamic contrast + window self-similarity)
     section_contrast_db = 0.0
     repetition_score = 0.0
     win_n = int(4.0 * sr)
@@ -103,7 +98,6 @@ def analyze_audio(audio: np.ndarray, sr: int) -> Dict[str, Any]:
             w_rms = float(np.sqrt(np.mean(seg ** 2))) + 1e-9
             if w_rms > 1e-4:
                 win_rms_db.append(20.0 * float(np.log10(w_rms)))
-                # Coarse 32-bin log-spectral fingerprint per 4s window
                 w_mag = np.abs(np.fft.rfft(seg))
                 bins = np.array_split(w_mag[: min(len(w_mag), 4096)], 32)
                 fp = np.array([float(np.mean(b)) for b in bins], dtype=np.float64)

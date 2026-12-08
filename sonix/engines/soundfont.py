@@ -25,9 +25,7 @@ HQ_SOUNDFONT_URL = (
     "https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3"
 )
 
-# Friendly instrument name -> (bank, program, is_drum_channel)
 SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
-    # Pianos & Keys
     "grand_piano": (0, 0, False),
     "bright_piano": (0, 1, False),
     "electric_grand": (0, 2, False),
@@ -44,7 +42,6 @@ SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
     "rock_organ": (0, 18, False),
     "church_organ": (0, 19, False),
     "accordion": (0, 21, False),
-    # Guitars & Basses
     "nylon_guitar": (0, 24, False),
     "steel_guitar": (0, 25, False),
     "jazz_guitar": (0, 26, False),
@@ -58,7 +55,6 @@ SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
     "fretless_bass": (0, 35, False),
     "slap_bass": (0, 36, False),
     "synth_bass": (0, 38, False),
-    # Orchestral Strings, Harp, Timpani & Choir
     "violin": (0, 40, False),
     "viola": (0, 41, False),
     "cello": (0, 42, False),
@@ -73,7 +69,6 @@ SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
     "choir_aahs": (0, 52, False),
     "voice_oohs": (0, 53, False),
     "orchestra_hit": (0, 55, False),
-    # Brass & Woodwinds
     "trumpet": (0, 56, False),
     "trombone": (0, 57, False),
     "tuba": (0, 58, False),
@@ -92,7 +87,6 @@ SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
     "flute": (0, 73, False),
     "pan_flute": (0, 75, False),
     "shakuhachi": (0, 77, False),
-    # World & Melodic Percussion
     "sitar": (0, 104, False),
     "banjo": (0, 105, False),
     "shamisen": (0, 106, False),
@@ -100,7 +94,6 @@ SOUNDFONT_INSTRUMENTS: Dict[str, Tuple[int, int, bool]] = {
     "kalimba": (0, 108, False),
     "taiko_drum": (0, 116, False),
     "melodic_tom": (0, 117, False),
-    # Real Multi-Sampled Drum Kits (MIDI Channel 9, Bank 128)
     "drum_standard": (128, 0, True),
     "drum_room": (128, 8, True),
     "drum_power": (128, 16, True),
@@ -304,7 +297,6 @@ def render_soundfont_track(
     if not is_drum:
         tr.append(mido.Message("control_change", channel=channel, control=0, value=bank, time=0))
     tr.append(mido.Message("program_change", channel=channel, program=program, time=0))
-    # Expression / Mod wheel / Brightness if provided
     if "expression" in inst.params:
         tr.append(mido.Message("control_change", channel=channel, control=11, value=int(inst.params["expression"]), time=0))
 
@@ -318,7 +310,6 @@ def render_soundfont_track(
         events.append((s_tick, 1, mido.Message("note_on", channel=channel, note=n_clamped, velocity=v, time=0)))
         events.append((e_tick, 0, mido.Message("note_off", channel=channel, note=n_clamped, velocity=0, time=0)))
 
-    # 1. Step-sequencer patterns (for real sampled drum kits!)
     for pat in track.patterns:
         step_beats = 1.0 / max(0.25, pat.steps_per_beat)
         gm_note = _DRUM_NAME_TO_GM.get(pat.drum.lower(), 36)
@@ -342,7 +333,6 @@ def render_soundfont_track(
                 )
                 _add_note(start_s, step_beats * sec_per_beat * 0.9, gm_note, vel)
 
-    # 2. Musical notes / chords
     for ev in track.notes:
         start_s, vel = humanize_timing_and_velocity(
             ev.beat * sec_per_beat,
@@ -370,7 +360,6 @@ def render_soundfont_track(
                 strum_s = (ni * ev.strum_ms) / 1000.0
                 _add_note(start_s + st_i * sub_dur + strum_s, sub_dur * 0.95 if stutter_n > 1 else dur_s, midi_note, vel)
 
-    # 3. MIDI CC11 (Expression) and CC1 (Modulation) swells from track.automation
     if not is_drum and track.automation:
         cc_map = {"expression": 11, "modulation": 1}
         for lane in track.automation:
@@ -380,7 +369,6 @@ def render_soundfont_track(
             pts = sorted(lane.points, key=lambda pt: pt.beat)
             beats_arr = np.array([pt.beat for pt in pts], dtype=np.float64)
             vals_arr = np.array([pt.value for pt in pts], dtype=np.float64)
-            # Support either normalized 0..1 or MIDI 0..127 values
             if float(np.max(vals_arr)) <= 1.05:
                 vals_arr = vals_arr * 127.0
             start_b = float(beats_arr[0])
@@ -396,7 +384,6 @@ def render_soundfont_track(
                     events.append((tick, 0, mido.Message("control_change", channel=channel, control=cc_num, value=val, time=0)))
                     last_cc = val
 
-    # 3b. Automatic human phrasing (CC11 breath swell + delayed CC1 vibrato on sustained notes)
     if not is_drum and getattr(track, "auto_expression", False):
         has_expr = any(l.param == "expression" for l in track.automation)
         has_mod = any(l.param == "modulation" for l in track.automation)
@@ -404,18 +391,15 @@ def render_soundfont_track(
             s_tick = max(0, int(round(ev.beat * tpb)))
             dur_ticks = max(24, int(round(ev.duration * tpb)))
             if not has_expr and ev.duration >= 0.75:
-                # Natural phrase arc: soft breath entry -> peak at 45% -> gentle taper
                 events.append((s_tick, 0, mido.Message("control_change", channel=channel, control=11, value=92, time=0)))
                 events.append((s_tick + int(dur_ticks * 0.45), 0, mido.Message("control_change", channel=channel, control=11, value=120, time=0)))
                 events.append((s_tick + int(dur_ticks * 0.88), 0, mido.Message("control_change", channel=channel, control=11, value=86, time=0)))
             if not has_mod and ev.duration >= 1.0:
-                # Delayed vibrato: 0 on attack, blooms after ~35% of note duration
                 events.append((s_tick, 0, mido.Message("control_change", channel=channel, control=1, value=0, time=0)))
                 events.append((s_tick + int(dur_ticks * 0.35), 0, mido.Message("control_change", channel=channel, control=1, value=38, time=0)))
                 events.append((s_tick + int(dur_ticks * 0.72), 0, mido.Message("control_change", channel=channel, control=1, value=58, time=0)))
                 events.append((s_tick + dur_ticks, 0, mido.Message("control_change", channel=channel, control=1, value=0, time=0)))
 
-    # 4. MIDI tempo map meta-messages (ritardando / accelerando / BPM switches)
     if tempo_map:
         pts = sorted(tempo_map, key=lambda pt: pt.beat)
         xs = np.array([float(pt.beat) for pt in pts], dtype=np.float64)
@@ -448,7 +432,6 @@ def render_soundfont_track(
         wav_path = Path(td) / "track.wav"
         mid.save(str(mid_path))
 
-        # Disable FluidSynth's built-in reverb/chorus (-R 0 -C 0) so Sonix studio buses handle space cleanly
         cmd = [
             str(exe),
             "-ni",
@@ -462,7 +445,7 @@ def render_soundfont_track(
         ]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         data, _ = sf.read(str(wav_path), dtype="float32", always_2d=True)
-        audio = data.T  # (2, N)
+        audio = data.T
 
     out = np.zeros((2, total_samples), dtype=np.float32)
     n_copy = min(total_samples, audio.shape[1])
