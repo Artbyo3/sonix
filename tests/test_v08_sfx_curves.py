@@ -83,11 +83,49 @@ def test_engine_start_archetype_crank_flare_idle():
     report = analyze_audio(audio, sr)
     assert report["clipped_samples"] == 0
     assert report["integrated_lufs"] is not None and report["integrated_lufs"] > -24.0
+    assert report["stereo_correlation"] > 0.75
 
-    # Verify audible energy during cranking (~0.2-1.1s), peak flare (~1.4-2.0s), and steady idle (~2.8-4.0s)
     crank_rms = float(np.sqrt(np.mean(audio[:, int(0.2 * sr):int(1.1 * sr)] ** 2)))
-    flare_rms = float(np.sqrt(np.mean(audio[:, int(1.35 * sr):int(2.0 * sr)] ** 2)))
+    flare_rms = float(np.sqrt(np.mean(audio[:, int(1.30 * sr):int(1.9 * sr)] ** 2)))
     idle_rms = float(np.sqrt(np.mean(audio[:, int(2.8 * sr):int(4.0 * sr)] ** 2)))
     assert crank_rms > 0.01
     assert flare_rms > idle_rms
     assert idle_rms > 0.01
+
+
+def test_pulse_train_pipe_comb_and_v8_rev_blips():
+    spec = SfxAssetSpec(
+        name="v8_rev",
+        archetype="engine_start",
+        params={"cylinders": 8, "rev_blips": 2, "pipe_ms": 5.8},
+    )
+    audio = render_sfx_asset(spec)
+    sr = spec.sample_rate
+    assert audio.shape[1] >= int(7.0 * sr)
+    report = analyze_audio(audio, sr)
+    assert report["stereo_correlation"] > 0.75
+    assert report["clipped_samples"] == 0
+
+
+def test_cli_sfx_param_and_player(tmp_path):
+    from types import SimpleNamespace
+    from sonix.cli import _parse_cli_params, cmd_sfx
+
+    parsed = _parse_cli_params(["cylinders=8", "rev_blips=1", "flare_rpm=2400.5", "flag=true", "tag=sport"])
+    assert parsed == {"cylinders": 8, "rev_blips": 1, "flare_rpm": 2400.5, "flag": True, "tag": "sport"}
+
+    out_wav = tmp_path / "car.wav"
+    out_html = tmp_path / "car.html"
+    args = SimpleNamespace(
+        source="engine_start",
+        output=str(out_wav),
+        duration=2.5,
+        variations=1,
+        seed=42,
+        param=["cylinders=4", "rev_blips=0"],
+        player=str(out_html),
+        analyze=True,
+    )
+    cmd_sfx(args)
+    assert out_wav.exists() and out_wav.stat().st_size > 10000
+    assert out_html.exists() and "Blob" in out_html.read_text(encoding="utf-8")

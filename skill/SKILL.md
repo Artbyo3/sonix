@@ -9,7 +9,7 @@ description: >-
   falling back to basic Web Audio API oscillators.
 ---
 
-# Sonix — Agent-First Universal Studio Audio Engine (v0.8.0)
+# Sonix — Agent-First Universal Studio Audio Engine (v0.8.1)
 
 Never fall back to thin Web Audio API oscillators when asked to create music, sound effects, or audio assets. Use **Sonix** (`sonix` CLI) to author declarative YAML/JSON specs and render studio-grade 48 kHz 24-bit WAV/FLAC/MP3 audio with real mixing, mastering, and diagnostic feedback loops.
 
@@ -32,7 +32,8 @@ sonix validate project.yaml
 # Fast 1-pass render: compact YAML + auto-balance + diagnostics + instant HTML player!
 sonix render project.yaml -o out.wav --analyze --auto-balance --cache --player player.html
 
-# Render SFX from a spec YAML or quick archetype name
+# Render SFX from a spec YAML or quick 1-shot archetype (+ --param overrides & --player)
+sonix sfx engine_start -o car.wav --param cylinders=8 --param rev_blips=2 --analyze --player car.html
 sonix sfx cinematic_impact -o ./impacts --variations 4 --analyze
 
 # Analyze any audio file (LUFS, True Peak, 7-band spectrum, stereo correlation, mix warnings)
@@ -62,7 +63,7 @@ chmod +x ~/.sonix/bin/fluidsynth/fluidsynth
   - **`tape_wobble`**: Analog cassette wow & flutter pitch drift + warm hiss
   - **`formant_filter`**: Vocal-tract vowel resonator (`a`, `e`, `i`, `o`, `u`)
   - **`shimmer_reverb`**: Ethereal octave-up (+12st) ambient/shoegaze reverb tail
-- **Shared Physical SFX Curves (`curves:` + `pulse_train` + `engine_start`)**: On any `SfxAssetSpec`, define time-varying physical parameter curves (`rpm`, `throttle`, `spool`) with `jitter`/`smooth_ms` and bind multiple layers (`rate_hz`, `freq_hz`, `cutoff_hz`, `amp`) to move as one mechanical machine (`pulse_train`, `tonal_sweep`, `noise_burst`, `granular_texture`). Quick archetype: `sonix sfx engine_start -o start.wav`.
+- **Shared Physical SFX Curves (`curves:` + `pulse_train` + `engine_start`)**: Always check `sonix presets` archetypes + `--param` FIRST before hand-writing multi-layer SFX YAML! On custom `SfxAssetSpec`, define `curves:` (`rpm`, `throttle`, `spool`) and bind `pulse_train` (`pipe_ms`), `tonal_sweep`, or `noise_burst` layers (`rate_hz`, `freq_hz`, `cutoff_hz`, `amp`) to move as one physical machine. Quick 1-shot: `sonix sfx engine_start -o car.wav --param cylinders=8 --param rev_blips=2 --player car.html`.
 - **Anti-Repetition & Expressive Performance**:
   - Set **`variation: 0.35`** and **`fill_every_bars: 4`** on drum patterns so grooves evolve organically instead of looping identically.
   - Set **`dropouts: [[30, 32], [62, 64]]`** on tracks for instant 2-beat pocket silence before drops.
@@ -137,6 +138,24 @@ master:
   auto_balance: true    # automatic spectral-balance EQ guard (or pass --auto-balance)
   fx:
   - {type: tape_stop, params: {triggers: [{beat: 15.0, duration_beats: 1.0}, {beat: 93.0, duration_beats: 2.5}]}}
+```
+
+### SFX Quick-Start & Custom `curves:` / `pulse_train` Block
+Check built-in archetypes + `--param` **first** (`engine_start`, `engine_hum`, `cinematic_impact`, `sci_fi_door`, etc.) — saves 90% tokens and avoids sci-fi/synth sounds. For custom mechanical SFX:
+```yaml
+name: custom_engine
+curves:
+  rpm: {points: [{t: 0.0, value: 180}, {t: 1.2, value: 2200}, {t: 2.5, value: 800}], jitter: 0.05, smooth_ms: 12.0}
+  gate: {points: [{t: 0.0, value: 0.0}, {t: 0.1, value: 1.0}, {t: 2.3, value: 1.0}, {t: 2.5, value: 0.0}], smooth_ms: 8.0}
+layers:
+- name: exhaust
+  kind: pulse_train
+  duration_sec: 2.5
+  params: {pipe_ms: 4.8, pipe_feedback: 0.50, body_hz: 84, growl_hz: 210, bark_hz: 860, pulse_ms: 14, drive: 3.2}
+  bind:
+    rate_hz: {curve: rpm, scale: 0.0333, min_val: 4.0}
+    cutoff_hz: {curve: rpm, scale: 0.95, offset: 520, min_val: 700, max_val: 3600}
+    amp: {curve: gate}
 ```
 
 ## 4. Drum Pattern Notation & Canonical Patterns

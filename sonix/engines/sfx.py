@@ -128,6 +128,18 @@ def _apply_peak_body(mono: np.ndarray, sr: int, freq_hz: float, q: float, gain: 
     return (signal.lfilter(b, a, mono) * gain).astype(np.float64)
 
 
+def _apply_pipe_comb(mono: np.ndarray, sr: int, pipe_ms: float, feedback: float) -> np.ndarray:
+    if pipe_ms <= 0.3 or feedback <= 1e-4:
+        return mono
+    delay_samples = max(4, int(round(pipe_ms * sr / 1000.0)))
+    fb = float(np.clip(feedback, 0.0, 0.78))
+    a = np.zeros(delay_samples + 1, dtype=np.float64)
+    a[0] = 1.0
+    a[-1] = -fb * 0.65
+    a[-2] = -fb * 0.35
+    return signal.lfilter([1.0], a, mono).astype(np.float64)
+
+
 def _render_layer(
     layer: SfxLayerSpec,
     sr: int,
@@ -315,26 +327,26 @@ def _render_layer(
         pulse_ms = float(p.get("pulse_ms", 14.0))
         att_ms = float(p.get("attack_ms", 1.2))
         roughness = float(p.get("roughness", 0.22))
-        noise_mix = float(p.get("noise_mix", 0.48))
+        noise_mix = float(p.get("noise_mix", 0.24))
+        stereo_spread = float(np.clip(p.get("stereo_spread", 0.06), 0.0, 1.0))
         pulse_n = max(16, int((pulse_ms * 3.2 / 1000.0) * sr))
         tp = np.arange(pulse_n, dtype=np.float64) / sr
         tau_p = max(0.002, pulse_ms / 1000.0)
-        tau_a = max(0.0006, att_ms / 1000.0)
+        tau_a = max(0.0005, att_ms / 1000.0)
         body_hz = float(p.get("body_hz", 92.0)) * pitch_mul
         growl_hz = float(p.get("growl_hz", 240.0)) * pitch_mul
         bark_hz = float(p.get("bark_hz", 950.0)) * pitch_mul
         snap = float(p.get("snap", 0.28))
         thump = (
             np.sin(2.0 * np.pi * (body_hz * 0.9) * tp) * 0.75
-            + 0.45 * np.sin(2.0 * np.pi * (body_hz * 1.95) * tp)
-            + snap * np.exp(-tp / 0.0018)
+            + 0.48 * np.sin(2.0 * np.pi * (body_hz * 1.95) * tp)
+            + 0.22 * np.sin(2.0 * np.pi * (body_hz * 3.05) * tp)
+            + snap * np.exp(-tp / 0.0014)
         ) * np.exp(-tp / tau_p) * (1.0 - np.exp(-tp / tau_a))
-        excite_l = np.zeros(n, dtype=np.float64)
-        excite_r = np.zeros(n, dtype=np.float64)
+        excite_core = np.zeros(n, dtype=np.float64)
         turb_color = str(p.get("noise_color", "pink"))
-        turb_l = _colored_noise(n, turb_color, rng).astype(np.float64)
-        turb_r = _colored_noise(n, turb_color, rng).astype(np.float64)
-        burst_env = np.exp(-tp / max(0.002, tau_p * 0.75)) * (1.0 - np.exp(-tp / tau_a))
+        turb_core = _colored_noise(n, turb_color, rng).astype(np.float64)
+        burst_env = np.exp(-tp / max(0.002, tau_p * 0.72)) * (1.0 - np.exp(-tp / tau_a))
         for trig_i, pos in enumerate(triggers):
             end = min(n, pos + pulse_n)
             seg_n = end - pos
@@ -344,19 +356,31 @@ def _render_layer(
             stagger = 0.84 if (trig_i % 2 == 0) else 1.12
             th = thump[:seg_n] * amp_j * stagger
             be = burst_env[:seg_n] * amp_j * stagger
-            excite_l[pos:end] += (1.0 - noise_mix) * th + noise_mix * be * (0.12 + 1.25 * turb_l[pos:end])
-            excite_r[pos:end] += (1.0 - noise_mix) * th + noise_mix * be * (0.12 + 1.25 * turb_r[pos:end])
+            excite_core[pos:end] += (1.0 - noise_mix) * th + noise_mix * be * (0.08 + 1.2 * turb_core[pos:end])
+        if stereo_spread > 1e-4:
+            turb_diff = _colored_noise(n, turb_color, rng).astype(np.float64) * 0.08 * stereo_spread
+            excite_l = excite_core + turb_diff
+            excite_r = excite_core - turb_diff
+        else:
+            excite_l = excite_core
+            excite_r = excite_core
+
+        pipe_ms = float(p.get("pipe_ms", 0.0))
+        pipe_fb = float(p.get("pipe_feedback", 0.48))
+        pipe_l = _apply_pipe_comb(excite_l, sr, pipe_ms, pipe_fb) if pipe_ms > 0.3 else excite_l
+        pipe_r = _apply_pipe_comb(excite_r, sr, pipe_ms, pipe_fb) if pipe_ms > 0.3 else excite_r
+
         l_shaped = (
-            excite_l * 0.65
-            + _apply_peak_body(excite_l, sr, body_hz, float(p.get("body_q", 1.8)), 0.75)
-            + _apply_peak_body(excite_l, sr, growl_hz, float(p.get("growl_q", 1.7)), 0.90)
-            + _apply_peak_body(excite_l, sr, bark_hz, 1.3, float(p.get("bark_gain", 0.75)))
+            pipe_l * 0.58
+            + _apply_peak_body(pipe_l, sr, body_hz, float(p.get("body_q", 1.8)), 0.72)
+            + _apply_peak_body(pipe_l, sr, growl_hz, float(p.get("growl_q", 1.7)), 0.88)
+            + _apply_peak_body(pipe_l, sr, bark_hz, 1.3, float(p.get("bark_gain", 0.72)))
         )
         r_shaped = (
-            excite_r * 0.65
-            + _apply_peak_body(excite_r, sr, body_hz, float(p.get("body_q", 1.8)), 0.75)
-            + _apply_peak_body(excite_r, sr, growl_hz, float(p.get("growl_q", 1.7)), 0.90)
-            + _apply_peak_body(excite_r, sr, bark_hz, 1.3, float(p.get("bark_gain", 0.75)))
+            pipe_r * 0.58
+            + _apply_peak_body(pipe_r, sr, body_hz, float(p.get("body_q", 1.8)), 0.72)
+            + _apply_peak_body(pipe_r, sr, growl_hz, float(p.get("growl_q", 1.7)), 0.88)
+            + _apply_peak_body(pipe_r, sr, bark_hz, 1.3, float(p.get("bark_gain", 0.72)))
         )
         drive = float(p.get("drive", 2.4))
         stereo = np.stack([l_shaped, r_shaped], axis=0).astype(np.float32)
@@ -578,37 +602,60 @@ def _archetype_layers(name: str, dur: float | None, p: Dict[str, Any]) -> List[S
 
 
 def _engine_start_recipe(dur: float | None, p: Dict[str, Any]) -> Tuple[List[SfxLayerSpec], Dict[str, CurveSpec]]:
-    d = float(dur or 4.6)
     cylinders = float(p.get("cylinders", 4.0))
-    idle_rpm = float(p.get("idle_rpm", 820.0))
-    flare_rpm = float(p.get("flare_rpm", 2250.0))
-    crank_sec = min(d * 0.45, float(p.get("crank_sec", 1.32)))
+    idle_rpm = float(p.get("idle_rpm", 780.0))
+    flare_rpm = float(p.get("flare_rpm", 1950.0))
+    crank_sec = float(p.get("crank_sec", 1.28))
+    rev_blips = max(0, int(p.get("rev_blips", 0)))
+    default_d = 4.6 + rev_blips * 1.35
+    d = float(dur or default_d)
+    crank_sec = min(d * 0.45, crank_sec)
     firing_scale = cylinders / 120.0
 
-    rpm_points: List[CurvePointSpec] = [
+    starter_pts: List[CurvePointSpec] = [
         CurvePointSpec(t=0.0, value=0.0),
-        CurvePointSpec(t=0.05, value=190.0),
+        CurvePointSpec(t=0.05, value=240.0),
     ]
-    n_cranks = max(4, int(round((crank_sec - 0.12) / 0.14)))
-    for i in range(n_cranks):
-        t_c = 0.08 + i * ((crank_sec - 0.12) / n_cranks)
-        rpm_points.append(CurvePointSpec(t=round(t_c, 3), value=115.0 if i % 2 == 0 else 210.0))
-    rpm_points.extend([
-        CurvePointSpec(t=round(crank_sec, 3), value=240.0),
+    n_lugs = max(3, int(round((crank_sec - 0.12) / 0.28)))
+    for i in range(n_lugs):
+        t_dip = 0.16 + i * ((crank_sec - 0.22) / n_lugs)
+        t_peak = min(crank_sec - 0.04, t_dip + ((crank_sec - 0.22) / (2.0 * n_lugs)))
+        starter_pts.append(CurvePointSpec(t=round(t_dip, 3), value=140.0))
+        starter_pts.append(CurvePointSpec(t=round(t_peak, 3), value=245.0))
+    starter_pts.append(CurvePointSpec(t=round(crank_sec, 3), value=250.0))
+
+    rpm_points = list(starter_pts) + [
         CurvePointSpec(t=round(min(d, crank_sec + 0.34), 3), value=flare_rpm),
-        CurvePointSpec(t=round(min(d, crank_sec + 0.92), 3), value=idle_rpm * 1.18),
-        CurvePointSpec(t=round(min(d, crank_sec + 1.45), 3), value=idle_rpm * 0.94),
-        CurvePointSpec(t=d, value=idle_rpm),
-    ])
+        CurvePointSpec(t=round(min(d, crank_sec + 0.88), 3), value=idle_rpm * 1.12),
+        CurvePointSpec(t=round(min(d, crank_sec + 1.35), 3), value=idle_rpm * 0.94),
+        CurvePointSpec(t=round(min(d - 0.2, crank_sec + 1.75), 3), value=idle_rpm),
+    ]
+
+    if rev_blips > 0 and d > crank_sec + 2.2:
+        avail = (d - 0.5) - (crank_sec + 1.8)
+        slot = avail / rev_blips
+        for bi in range(rev_blips):
+            b_start = crank_sec + 1.8 + bi * slot
+            peak_rpm = 3400.0 if bi % 2 == 0 else 4300.0
+            rpm_points.extend([
+                CurvePointSpec(t=round(b_start, 3), value=idle_rpm),
+                CurvePointSpec(t=round(b_start + slot * 0.32, 3), value=peak_rpm),
+                CurvePointSpec(t=round(b_start + slot * 0.78, 3), value=idle_rpm * 1.03),
+                CurvePointSpec(t=round(b_start + slot * 0.95, 3), value=idle_rpm),
+            ])
+    rpm_points.append(CurvePointSpec(t=d, value=idle_rpm))
+
+    starter_flat_tail = list(starter_pts) + [CurvePointSpec(t=d, value=200.0)]
 
     curves: Dict[str, CurveSpec] = {
-        "rpm": CurveSpec(points=rpm_points, jitter=0.055, jitter_hz=7.0, smooth_ms=10.0),
+        "starter_rpm": CurveSpec(points=starter_flat_tail, jitter=0.03, jitter_hz=5.0, smooth_ms=8.0),
+        "rpm": CurveSpec(points=rpm_points, jitter=0.045, jitter_hz=6.0, smooth_ms=10.0),
         "starter_gate": CurveSpec(
             points=[
                 CurvePointSpec(t=0.03, value=0.0),
                 CurvePointSpec(t=0.06, value=1.0),
-                CurvePointSpec(t=max(0.1, crank_sec - 0.08), value=1.0),
-                CurvePointSpec(t=crank_sec, value=0.0),
+                CurvePointSpec(t=max(0.1, crank_sec - 0.04), value=1.0),
+                CurvePointSpec(t=min(d, crank_sec + 0.02), value=0.0),
                 CurvePointSpec(t=d, value=0.0),
             ],
             smooth_ms=4.0,
@@ -616,56 +663,82 @@ def _engine_start_recipe(dur: float | None, p: Dict[str, Any]) -> Tuple[List[Sfx
         "combustion_gate": CurveSpec(
             points=[
                 CurvePointSpec(t=0.0, value=0.0),
-                CurvePointSpec(t=max(0.1, crank_sec - 0.18), value=0.0),
-                CurvePointSpec(t=max(0.15, crank_sec - 0.06), value=0.45),
-                CurvePointSpec(t=min(d, crank_sec + 0.06), value=1.0),
-                CurvePointSpec(t=max(crank_sec + 0.1, d - 0.35), value=1.0),
+                CurvePointSpec(t=max(0.1, crank_sec - 0.16), value=0.0),
+                CurvePointSpec(t=max(0.15, crank_sec - 0.06), value=0.38),
+                CurvePointSpec(t=min(d, crank_sec + 0.04), value=1.0),
+                CurvePointSpec(t=max(crank_sec + 0.1, d - 0.30), value=1.0),
                 CurvePointSpec(t=d, value=0.0),
             ],
-            smooth_ms=10.0,
+            smooth_ms=8.0,
         ),
     }
+
+    exhaust_pipe_ms = 5.8 if cylinders >= 6 else 4.6
+    exhaust_body_hz = 72.0 if cylinders >= 6 else 86.0
 
     layers = [
         SfxLayerSpec(
             name="ignition_click",
-            kind="noise_burst",
+            kind="modal_hit",
             offset_sec=0.015,
             duration_sec=0.045,
-            gain_db=-4.0,
-            params={"color": "white", "low_hz": 1200.0, "high_hz": 6200.0, "attack": 0.001, "decay": 0.012},
+            gain_db=-7.0,
+            params={"base_hz": 1550.0, "modes": [1.0, 2.4, 4.2]},
         ),
         SfxLayerSpec(
-            name="starter_gear_whir",
-            kind="granular_texture",
-            duration_sec=crank_sec + 0.02,
-            gain_db=-1.5,
-            params={"color": "pink", "low_hz": 240.0, "high_hz": 1800.0, "mod_hz": 5.5},
-            bind={"amp": CurveBindingSpec(curve="starter_gate", scale=1.0)},
+            name="starter_pinion_whine",
+            kind="tonal_sweep",
+            duration_sec=crank_sec + 0.04,
+            gain_db=-10.0,
+            params={"wave": "saw", "attack": 0.012, "release": 0.03},
+            bind={
+                "freq_hz": CurveBindingSpec(curve="starter_rpm", scale=1.55, offset=120.0, min_val=230.0, max_val=520.0),
+                "amp": CurveBindingSpec(curve="starter_gate", scale=1.0),
+            },
+            fx=[
+                FxUnitSpec(type="highpass", params={"cutoff_hz": 420.0}),
+                FxUnitSpec(type="peak_eq", params={"freq_hz": 920.0, "gain_db": 3.0, "q": 1.6}),
+                FxUnitSpec(type="lowpass", params={"cutoff_hz": 2200.0}),
+                FxUnitSpec(type="saturation", params={"drive": 0.55, "mix": 0.75}),
+            ],
+        ),
+        SfxLayerSpec(
+            name="starter_gear_brush",
+            kind="noise_burst",
+            duration_sec=crank_sec + 0.04,
+            gain_db=-6.0,
+            params={"color": "pink", "low_hz": 380.0, "attack": 0.012, "decay": crank_sec * 2.0},
+            bind={
+                "cutoff_hz": CurveBindingSpec(curve="starter_rpm", scale=6.5, offset=450.0, min_val=1200.0, max_val=3400.0),
+                "amp": CurveBindingSpec(curve="starter_gate", scale=1.0),
+            },
         ),
         SfxLayerSpec(
             name="crank_compression",
             kind="pulse_train",
             duration_sec=crank_sec + 0.04,
-            gain_db=-1.5,
+            gain_db=1.0,
             params={
-                "body_hz": 92.0,
-                "body_q": 1.2,
+                "pipe_ms": 4.2,
+                "pipe_feedback": 0.30,
+                "body_hz": 96.0,
+                "body_q": 1.3,
                 "growl_hz": 290.0,
-                "growl_q": 1.2,
-                "bark_hz": 920.0,
-                "bark_gain": 0.45,
-                "pulse_ms": 48.0,
-                "attack_ms": 14.0,
-                "snap": 0.0,
-                "noise_mix": 0.88,
+                "growl_q": 1.4,
+                "bark_hz": 1150.0,
+                "bark_gain": 0.95,
+                "pulse_ms": 28.0,
+                "attack_ms": 9.0,
+                "snap": 0.14,
+                "noise_mix": 0.36,
                 "noise_color": "pink",
                 "roughness": 0.18,
-                "drive": 1.8,
-                "cutoff_hz": 1600.0,
+                "drive": 2.3,
+                "cutoff_hz": 2800.0,
+                "stereo_spread": 0.04,
             },
             bind={
-                "rate_hz": CurveBindingSpec(curve="rpm", scale=firing_scale * 0.65, min_val=2.0),
+                "rate_hz": CurveBindingSpec(curve="starter_rpm", scale=firing_scale * 0.65, min_val=2.0),
                 "amp": CurveBindingSpec(curve="starter_gate", scale=1.0),
             },
         ),
@@ -673,67 +746,61 @@ def _engine_start_recipe(dur: float | None, p: Dict[str, Any]) -> Tuple[List[Sfx
             name="combustion_exhaust",
             kind="pulse_train",
             duration_sec=d,
-            gain_db=1.5,
+            gain_db=2.5,
             params={
-                "body_hz": 86.0,
-                "body_q": 1.5,
-                "growl_hz": 280.0,
+                "pipe_ms": exhaust_pipe_ms,
+                "pipe_feedback": 0.34,
+                "body_hz": exhaust_body_hz,
+                "body_q": 1.4,
+                "growl_hz": 310.0,
                 "growl_q": 1.5,
-                "bark_hz": 1250.0,
-                "bark_gain": 1.15,
-                "pulse_ms": 14.0,
-                "attack_ms": 1.6,
-                "snap": 0.22,
-                "noise_mix": 0.65,
+                "bark_hz": 1350.0,
+                "bark_gain": 1.55,
+                "pulse_ms": 13.0,
+                "attack_ms": 1.2,
+                "snap": 0.32,
+                "noise_mix": 0.32,
                 "noise_color": "pink",
                 "roughness": 0.30,
-                "drive": 3.1,
+                "drive": 3.2,
+                "stereo_spread": 0.05,
             },
             bind={
                 "rate_hz": CurveBindingSpec(curve="rpm", scale=firing_scale, min_val=5.0),
-                "cutoff_hz": CurveBindingSpec(curve="rpm", scale=1.65, offset=950.0, min_val=1200.0, max_val=5200.0),
+                "cutoff_hz": CurveBindingSpec(curve="rpm", scale=1.25, offset=1150.0, min_val=1500.0, max_val=5200.0),
                 "amp": CurveBindingSpec(curve="combustion_gate", scale=1.0),
             },
             fx=[
-                FxUnitSpec(type="highpass", params={"cutoff_hz": 48.0}),
-                FxUnitSpec(type="peak_eq", params={"freq_hz": 135.0, "gain_db": -3.5, "q": 0.9}),
+                FxUnitSpec(type="highpass", params={"cutoff_hz": 52.0}),
+                FxUnitSpec(type="peak_eq", params={"freq_hz": 155.0, "gain_db": -5.5, "q": 0.85}),
+                FxUnitSpec(type="high_shelf", params={"freq_hz": 1800.0, "gain_db": 4.5}),
             ],
-        ),
-        SfxLayerSpec(
-            name="exhaust_roar_air",
-            kind="noise_burst",
-            duration_sec=d,
-            gain_db=-3.5,
-            params={"color": "pink", "low_hz": 160.0, "attack": 0.01, "decay": d * 2.0},
-            bind={
-                "cutoff_hz": CurveBindingSpec(curve="rpm", scale=1.45, offset=700.0, min_val=950.0, max_val=4800.0),
-                "amp": CurveBindingSpec(curve="combustion_gate", scale=1.0),
-            },
         ),
         SfxLayerSpec(
             name="valvetrain_tick",
             kind="pulse_train",
             duration_sec=d,
-            gain_db=-5.0,
+            gain_db=-4.5,
             params={
-                "body_hz": 2200.0,
+                "body_hz": 2100.0,
                 "body_q": 1.3,
-                "growl_hz": 3600.0,
+                "growl_hz": 3400.0,
                 "growl_q": 1.3,
-                "bark_hz": 1500.0,
-                "bark_gain": 0.65,
-                "pulse_ms": 3.5,
-                "noise_mix": 0.88,
+                "bark_hz": 1550.0,
+                "bark_gain": 0.75,
+                "pulse_ms": 2.8,
+                "noise_mix": 0.52,
                 "noise_color": "white",
-                "roughness": 0.25,
-                "drive": 1.5,
-                "cutoff_hz": 6000.0,
+                "roughness": 0.24,
+                "drive": 1.6,
+                "cutoff_hz": 5400.0,
+                "stereo_spread": 0.05,
             },
             bind={
                 "rate_hz": CurveBindingSpec(curve="rpm", scale=firing_scale, min_val=4.0),
                 "amp": CurveBindingSpec(curve="combustion_gate", scale=1.0),
             },
-            fx=[FxUnitSpec(type="highpass", params={"cutoff_hz": 900.0})],
+            fx=[FxUnitSpec(type="highpass", params={"cutoff_hz": 1100.0})],
         ),
     ]
     return layers, curves

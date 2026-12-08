@@ -83,9 +83,31 @@ def cmd_render(args: argparse.Namespace) -> None:
     print(json.dumps(result, indent=2))
 
 
+def _parse_cli_params(raw_params: list[str] | None) -> Dict[str, Any]:
+    parsed: Dict[str, Any] = {}
+    for item in raw_params or []:
+        if "=" not in item:
+            raise ValueError(f"Invalid --param {item!r}; expected KEY=VALUE")
+        k, v = item.split("=", 1)
+        k = k.strip()
+        val_s = v.strip()
+        low = val_s.lower()
+        if low == "true":
+            parsed[k] = True
+        elif low == "false":
+            parsed[k] = False
+        else:
+            try:
+                parsed[k] = int(val_s) if val_s.lstrip("+-").isdigit() else float(val_s)
+            except ValueError:
+                parsed[k] = val_s
+    return parsed
+
+
 def cmd_sfx(args: argparse.Namespace) -> None:
     src = Path(args.source)
     outputs = []
+    cli_params = _parse_cli_params(getattr(args, "param", None))
 
     if src.exists() and src.is_file():
         data = _load_spec_file(src)
@@ -104,6 +126,7 @@ def cmd_sfx(args: argparse.Namespace) -> None:
             duration_sec=args.duration,
             variations=args.variations,
             seed=args.seed,
+            params=cli_params,
         )
         assets = [asset]
         default_sr = asset.sample_rate
@@ -113,7 +136,13 @@ def cmd_sfx(args: argparse.Namespace) -> None:
     if multi:
         out_target.mkdir(parents=True, exist_ok=True)
 
+    last_audio = None
+    last_sr = default_sr
+    last_title = "Sonix SFX"
+
     for asset in assets:
+        if cli_params and src.exists() and src.is_file():
+            asset.params.update(cli_params)
         if not asset.sample_rate:
             asset.sample_rate = default_sr
         for v in range(asset.variations):
@@ -124,12 +153,27 @@ def cmd_sfx(args: argparse.Namespace) -> None:
             else:
                 dest = out_target
             saved = export_audio(audio, asset.sample_rate, dest)
+            last_audio = audio
+            last_sr = asset.sample_rate
+            last_title = asset.name.replace("_", " ").title()
             entry: Dict[str, Any] = {"name": asset.name, "variation": v + 1, "file": str(saved.resolve())}
             if args.analyze:
                 entry["analysis"] = analyze_audio(audio, asset.sample_rate)
             outputs.append(entry)
 
-    print(json.dumps({"ok": True, "rendered": outputs}, indent=2))
+    payload: Dict[str, Any] = {"ok": True, "rendered": outputs}
+    if getattr(args, "player", None) and last_audio is not None:
+        dur_s = round(last_audio.shape[1] / float(last_sr), 2)
+        p_html = write_html_player(
+            last_audio,
+            last_sr,
+            args.player,
+            title=last_title,
+            subtitle=f"{dur_s}s • {last_sr // 1000} kHz SFX",
+        )
+        payload["player"] = str(p_html.resolve())
+
+    print(json.dumps(payload, indent=2))
 
 
 def cmd_analyze(args: argparse.Namespace) -> None:
@@ -144,6 +188,10 @@ def cmd_presets(_args: argparse.Namespace) -> None:
         "drum_voices": DRUM_VOICES,
         "drum_kits": ["modern", "808", "909", "lofi", "acoustic", "cinematic", "breakbeat"],
         "sfx_archetypes": SFX_ARCHETYPES,
+        "sfx_archetype_params": {
+            "engine_start": ["cylinders", "idle_rpm", "flare_rpm", "crank_sec", "rev_blips"],
+            "engine_hum": ["base_hz"],
+        },
         "sfx_layer_kinds": [
             "sub_drop", "noise_burst", "tonal_sweep", "metallic_ring",
             "granular_texture", "crackles", "modal_hit", "whoosh",
@@ -214,6 +262,8 @@ def main() -> None:
     p_sfx.add_argument("--duration", type=float, default=None, help="Optional duration override in seconds")
     p_sfx.add_argument("--variations", type=int, default=1, help="Number of organic variations to render")
     p_sfx.add_argument("--seed", type=int, default=42)
+    p_sfx.add_argument("--param", action="append", default=[], help="Repeatable archetype param override KEY=VALUE (e.g. --param cylinders=8 --param rev_blips=2)")
+    p_sfx.add_argument("--player", help="Optional path to generate a self-contained Blob-URL HTML audio player in one shot")
     p_sfx.add_argument("--analyze", action="store_true")
     p_sfx.set_defaults(func=cmd_sfx)
 
