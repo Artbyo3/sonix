@@ -50,6 +50,8 @@ def load_audio_stereo(path: str | Path, target_sr: int) -> np.ndarray:
 
 def _pitch_shift_resample(audio: np.ndarray, semitones: float) -> np.ndarray:
     """Fast, clean pitch shifting via resampling (natural tape/sampler behavior)."""
+    if audio.shape[1] == 0:
+        raise ValueError("Cannot pitch-shift empty audio buffer (check clip start_sec/end_sec bounds).")
     if abs(semitones) < 1e-4:
         return audio
     ratio = 2.0 ** (semitones / 12.0)
@@ -193,3 +195,105 @@ def render_sampler_note(
 
     env = _adsr_envelope(total_n, sr, attack, decay, sustain, release, hold_n)[:total_n]
     return audio[:, :total_n] * (env * velocity)[None, :]
+
+
+_NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+_MAJOR_PROFILE = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)
+_MINOR_PROFILE = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17], dtype=np.float64)
+
+
+def _estimate_key_from_chroma(chroma_mean: np.ndarray) -> Tuple[Optional[str], float]:
+    if float(np.sum(chroma_mean)) <= 1e-8:
+        return None, 0.0
+    c_norm = (chroma_mean - np.mean(chroma_mean)) / (np.std(chroma_mean) + 1e-12)
+    best_key = None
+    best_corr = -1.0
+    for root in range(12):
+        for mode_name, prof in (("major", _MAJOR_PROFILE), ("minor", _MINOR_PROFILE)):
+            rolled = np.roll(prof, root)
+            p_norm = (rolled - np.mean(rolled)) / (np.std(rolled) + 1e-12)
+            corr = float(np.mean(c_norm * p_norm))
+            if corr > best_corr:
+                best_corr = corr
+                best_key = f"{_NOTE_NAMES[root]} {mode_name}"
+    return best_key, round(max(0.0, best_corr), 3)
+
+
+def inspect_audio_file(path: str | Path, target_sr: int = 48000) -> Dict[str, Any]:
+    """Inspect a source audio file for metadata, polarity, onsets, phrases, BPM, and key."""
+    import librosa
+
+    p = Path(path).resolve()
+    sf_info = sf.info(str(p))
+    native_sr = int(sf_info.samplerate)
+    native_channels = int(sf_info.channels)
+    audio = load_audio_stereo(p, target_sr)
+    n = audio.shape[1]
+    dur_sec = round(n / float(target_sr), 3)
+
+    peak = float(np.max(np.abs(audio)))
+    rms = float(np.sqrt(np.mean(audio ** 2)))
+    peak_db = round(20.0 * np.log10(peak + 1e-12), 2)
+    rms_db = round(20.0 * np.log10(rms + 1e-12), 2)
+
+    if native_channels >= 2:
+        l = audio[0].astype(np.float64)
+        r = audio[1].astype(np.float64)
+        denom = float(np.sqrt(np.sum(l * l)) * np.sqrt(np.sum(r * r))) + 1e-12
+        corr = round(float(np.sum(l * r) / denom), 3)
+    else:
+        corr = 1.0
+
+    mono = 0.5 * (audio[0] + audio[1])
+    onsets_sec: list[float] = []
+    phrases: list[Dict[str, Any]] = []
+    est_bpm: Optional[float] = None
+    est_key: Optional[str] = None
+    key_conf = 0.0
+
+    if peak > 1e-4 and n >= int(0.1 * target_sr):
+        onset_times = librosa.onset.onset_detect(y=mono, sr=target_sr, units="time", backtrack=True)
+        onsets_sec = [round(float(t), 3) for t in onset_times[:64]]
+
+        intervals = librosa.effects.split(mono, top_db=32)
+        for s_i, e_i in intervals[:32]:
+            seg = mono[s_i:e_i]
+            seg_rms = float(np.sqrt(np.mean(seg ** 2))) + 1e-12
+            phrases.append({
+                "start_sec": round(float(s_i) / target_sr, 3),
+                "end_sec": round(float(e_i) / target_sr, 3),
+                "duration_sec": round(float(e_i - s_i) / target_sr, 3),
+                "rms_dbfs": round(20.0 * np.log10(seg_rms), 2),
+            })
+
+        if dur_sec >= 1.5:
+            try:
+                tempo, _ = librosa.beat.beat_track(y=mono, sr=target_sr)
+                t_val = float(np.asarray(tempo).reshape(-1)[0])
+                if np.isfinite(t_val) and t_val > 10.0:
+                    est_bpm = round(t_val, 1)
+            except Exception:
+                est_bpm = None
+
+        if dur_sec >= 0.4:
+            try:
+                chroma = librosa.feature.chroma_stft(y=mono, sr=target_sr)
+                est_key, key_conf = _estimate_key_from_chroma(np.mean(chroma, axis=1))
+            except Exception:
+                est_key = None
+
+    return {
+        "file": str(p),
+        "sample_rate": native_sr,
+        "channels": native_channels,
+        "duration_sec": dur_sec,
+        "rms_dbfs": rms_db,
+        "peak_dbfs": peak_db,
+        "channel_correlation": corr,
+        "polarity_inverted": bool(native_channels >= 2 and corr < -0.5),
+        "estimated_bpm": est_bpm,
+        "estimated_key": est_key,
+        "key_confidence": key_conf,
+        "onsets_sec": onsets_sec,
+        "phrases": phrases,
+    }

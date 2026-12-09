@@ -6,19 +6,22 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 import yaml
 
 from . import __version__
-from .schema import MusicProjectSpec, SfxAssetSpec, SfxPackSpec
-from .engines.synth import SYNTH_PRESETS
+from .schema import InstrumentSpec, MusicProjectSpec, SfxAssetSpec, SfxPackSpec, TrackSpec
+from .engines.synth import SYNTH_PARAM_SCHEMA, SYNTH_PRESETS
 from .engines.drums import DRUM_VOICES
+from .engines.sampler import inspect_audio_file
 from .engines.sfx import SFX_ARCHETYPES, render_sfx_asset
 from .engines.soundfont import SOUNDFONT_INSTRUMENTS, setup_soundfont_and_fluidsynth
 from .daw.renderer import render_project, export_audio
 from .daw.player import write_html_player
 from .daw.midi_io import import_midi_to_spec, export_spec_to_midi
 from .analysis.diagnostics import analyze_audio, analyze_file
+from .presets_registry import list_user_presets, save_user_preset
+from .validation import KNOWN_DRUM_KITS, KNOWN_FX_UNITS, validate_music_project, validate_sfx_spec
 
 
 def _load_spec_file(path: str | Path) -> Dict[str, Any]:
@@ -29,16 +32,43 @@ def _load_spec_file(path: str | Path) -> Dict[str, Any]:
     return yaml.safe_load(text)
 
 
+def _fail_validation(errors: List[str]) -> None:
+    print(json.dumps({"ok": False, "errors": errors}, indent=2))
+    sys.exit(1)
+
+
+def _expected_active_tracks(project: MusicProjectSpec) -> List[str]:
+    active: List[str] = []
+    for tr in project.tracks:
+        if tr.mute:
+            continue
+        has_content = bool(tr.notes or tr.chords or tr.melody or tr.patterns or tr.phrase_refs or tr.clips)
+        if has_content:
+            active.append(tr.name)
+    return active
+
+
 def cmd_render(args: argparse.Namespace) -> None:
-    data = _load_spec_file(args.spec)
-    project = MusicProjectSpec.model_validate(data)
+    spec_path = Path(args.spec).resolve()
+    try:
+        data = _load_spec_file(spec_path)
+        project = MusicProjectSpec.model_validate(data)
+    except Exception as exc:
+        _fail_validation([str(exc)])
+        return
+
+    errors, source_files = validate_music_project(project, base_dir=spec_path.parent)
+    if errors:
+        _fail_validation(errors)
+        return
+
     if getattr(args, "auto_balance", False):
         project.master.auto_balance = True
     cache_dir = None
     if getattr(args, "cache_dir", None):
         cache_dir = Path(args.cache_dir)
     elif getattr(args, "cache", False):
-        cache_dir = Path(args.spec).resolve().parent / ".sonix_cache"
+        cache_dir = spec_path.parent / ".sonix_cache"
     master, stems = render_project(project, cache_dir=cache_dir)
 
     out_path = export_audio(master, project.sample_rate, args.output)
@@ -65,7 +95,15 @@ def cmd_render(args: argparse.Namespace) -> None:
         result["midi"] = str(mp.resolve())
 
     if args.analyze:
-        result["analysis"] = analyze_audio(master, project.sample_rate)
+        prof = getattr(args, "profile", None) or project.master.diagnostic_profile
+        result["analysis"] = analyze_audio(
+            master,
+            project.sample_rate,
+            profile=prof,
+            stems=stems,
+            expected_active_tracks=_expected_active_tracks(project),
+            source_files=source_files,
+        )
 
     if getattr(args, "player", None):
         sub_parts = [f"{project.bpm:g} BPM", f"{len(project.tracks)} Tracks"]
@@ -108,19 +146,24 @@ def cmd_sfx(args: argparse.Namespace) -> None:
     src = Path(args.source)
     outputs = []
     cli_params = _parse_cli_params(getattr(args, "param", None))
+    base_dir = src.resolve().parent if (src.exists() and src.is_file()) else None
 
     if src.exists() and src.is_file():
-        data = _load_spec_file(src)
-        if "assets" in data:
-            pack = SfxPackSpec.model_validate(data)
-            assets = pack.assets
-            default_sr = pack.sample_rate
-        else:
-            asset = SfxAssetSpec.model_validate(data)
-            assets = [asset]
-            default_sr = asset.sample_rate
+        try:
+            data = _load_spec_file(src)
+            if "assets" in data:
+                spec_obj: SfxPackSpec | SfxAssetSpec = SfxPackSpec.model_validate(data)
+                assets = spec_obj.assets
+                default_sr = spec_obj.sample_rate
+            else:
+                spec_obj = SfxAssetSpec.model_validate(data)
+                assets = [spec_obj]
+                default_sr = spec_obj.sample_rate
+        except Exception as exc:
+            _fail_validation([str(exc)])
+            return
     else:
-        asset = SfxAssetSpec(
+        spec_obj = SfxAssetSpec(
             name=args.source,
             archetype=args.source,
             duration_sec=args.duration,
@@ -128,8 +171,13 @@ def cmd_sfx(args: argparse.Namespace) -> None:
             seed=args.seed,
             params=cli_params,
         )
-        assets = [asset]
-        default_sr = asset.sample_rate
+        assets = [spec_obj]
+        default_sr = spec_obj.sample_rate
+
+    sfx_errors = validate_sfx_spec(spec_obj, base_dir=base_dir)
+    if sfx_errors:
+        _fail_validation(sfx_errors)
+        return
 
     out_target = Path(args.output)
     multi = len(assets) > 1 or any(a.variations > 1 for a in assets) or out_target.suffix == ""
@@ -158,7 +206,7 @@ def cmd_sfx(args: argparse.Namespace) -> None:
             last_title = asset.name.replace("_", " ").title()
             entry: Dict[str, Any] = {"name": asset.name, "variation": v + 1, "file": str(saved.resolve())}
             if args.analyze:
-                entry["analysis"] = analyze_audio(audio, asset.sample_rate)
+                entry["analysis"] = analyze_audio(audio, asset.sample_rate, profile="sfx")
             outputs.append(entry)
 
     payload: Dict[str, Any] = {"ok": True, "rendered": outputs}
@@ -177,16 +225,26 @@ def cmd_sfx(args: argparse.Namespace) -> None:
 
 
 def cmd_analyze(args: argparse.Namespace) -> None:
-    report = analyze_file(args.file)
+    report = analyze_file(args.file, profile=getattr(args, "profile", "full_mix"))
     print(json.dumps(report, indent=2))
 
 
-def cmd_presets(_args: argparse.Namespace) -> None:
+def cmd_inspect(args: argparse.Namespace) -> None:
+    report = inspect_audio_file(args.file)
+    print(json.dumps(report, indent=2))
+
+
+def cmd_presets(args: argparse.Namespace) -> None:
+    if getattr(args, "synth_params", False):
+        print(json.dumps(SYNTH_PARAM_SCHEMA, indent=2))
+        return
+    user_presets = list_user_presets()
     catalog = {
         "soundfont_instruments": sorted(SOUNDFONT_INSTRUMENTS.keys()),
         "synth_presets": sorted(SYNTH_PRESETS.keys()),
+        "user_presets": sorted(user_presets.keys()),
         "drum_voices": DRUM_VOICES,
-        "drum_kits": ["modern", "808", "909", "lofi", "acoustic", "cinematic", "breakbeat"],
+        "drum_kits": list(KNOWN_DRUM_KITS),
         "sfx_archetypes": SFX_ARCHETYPES,
         "sfx_archetype_params": {
             "engine_start": ["cylinders", "idle_rpm", "flare_rpm", "crank_sec", "rev_blips"],
@@ -197,16 +255,38 @@ def cmd_presets(_args: argparse.Namespace) -> None:
             "granular_texture", "crackles", "modal_hit", "whoosh",
             "fm_zap", "sample", "drone", "pulse_train",
         ],
-        "fx_units": [
-            "highpass", "lowpass", "peak_eq", "low_shelf", "high_shelf",
-            "compressor", "ott", "limiter", "reverb", "convolution_reverb",
-            "delay", "ping_pong_delay", "chorus", "phaser",
-            "saturation", "distortion", "bitcrush", "stereo_width",
-            "pitch_shift", "gain", "gate", "tape_stop", "time_rewind",
-            "amp_sim", "tape_wobble", "formant_filter", "shimmer_reverb", "vst3",
-        ],
+        "fx_units": list(KNOWN_FX_UNITS),
     }
     print(json.dumps(catalog, indent=2))
+
+
+def cmd_save_preset(args: argparse.Namespace) -> None:
+    spec_path = Path(args.spec).resolve()
+    data = _load_spec_file(spec_path)
+    if "tracks" in data:
+        proj = MusicProjectSpec.model_validate(data)
+        if not proj.tracks:
+            _fail_validation(["Project contains no tracks to extract an instrument from."])
+            return
+        target_track: TrackSpec | None = None
+        if getattr(args, "track", None):
+            for tr in proj.tracks:
+                if tr.name == args.track:
+                    target_track = tr
+                    break
+            if target_track is None:
+                _fail_validation([f"Track {args.track!r} not found in {spec_path.name}."])
+                return
+        else:
+            target_track = proj.tracks[0]
+        inst = target_track.instrument
+    elif "instrument" in data:
+        inst = InstrumentSpec.model_validate(data["instrument"])
+    else:
+        inst = InstrumentSpec.model_validate(data)
+
+    dest = save_user_preset(args.name, inst)
+    print(json.dumps({"ok": True, "name": dest.stem, "file": str(dest.resolve())}, indent=2))
 
 
 def cmd_setup_soundfont(args: argparse.Namespace) -> None:
@@ -227,15 +307,53 @@ def cmd_midi_import(args: argparse.Namespace) -> None:
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
-    data = _load_spec_file(args.spec)
+    spec_path = Path(args.spec).resolve()
+    try:
+        data = _load_spec_file(spec_path)
+    except Exception as exc:
+        _fail_validation([str(exc)])
+        return
+
     if "tracks" in data:
-        proj = MusicProjectSpec.model_validate(data)
-        print(json.dumps({"ok": True, "type": "music_project", "name": proj.name, "tracks": len(proj.tracks)}, indent=2))
+        try:
+            proj = MusicProjectSpec.model_validate(data)
+        except Exception as exc:
+            _fail_validation([str(exc)])
+            return
+        errors, source_files = validate_music_project(proj, base_dir=spec_path.parent)
+        if errors:
+            _fail_validation(errors)
+            return
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "type": "music_project",
+            "name": proj.name,
+            "tracks": len(proj.tracks),
+        }
+        if source_files:
+            payload["source_files"] = source_files
+        print(json.dumps(payload, indent=2))
     elif "assets" in data:
-        pack = SfxPackSpec.model_validate(data)
+        try:
+            pack = SfxPackSpec.model_validate(data)
+        except Exception as exc:
+            _fail_validation([str(exc)])
+            return
+        errors = validate_sfx_spec(pack, base_dir=spec_path.parent)
+        if errors:
+            _fail_validation(errors)
+            return
         print(json.dumps({"ok": True, "type": "sfx_pack", "name": pack.name, "assets": len(pack.assets)}, indent=2))
     else:
-        asset = SfxAssetSpec.model_validate(data)
+        try:
+            asset = SfxAssetSpec.model_validate(data)
+        except Exception as exc:
+            _fail_validation([str(exc)])
+            return
+        errors = validate_sfx_spec(asset, base_dir=spec_path.parent)
+        if errors:
+            _fail_validation(errors)
+            return
         print(json.dumps({"ok": True, "type": "sfx_asset", "name": asset.name}, indent=2))
 
 
@@ -250,6 +368,7 @@ def main() -> None:
     p_ren.add_argument("--stems", help="Optional directory to export individual track & bus stems")
     p_ren.add_argument("--midi", help="Optional path to export project MIDI (.mid)")
     p_ren.add_argument("--analyze", action="store_true", help="Include JSON audio diagnostics in output")
+    p_ren.add_argument("--profile", choices=["full_mix", "acoustic", "sfx"], default=None, help="Diagnostic warning profile override")
     p_ren.add_argument("--cache", action="store_true", help="Cache per-track rendered stems in .sonix_cache for instant iterative tweaks")
     p_ren.add_argument("--cache-dir", help="Custom directory for per-track stem cache")
     p_ren.add_argument("--player", help="Optional path to generate a self-contained Blob-URL HTML audio player in one shot")
@@ -269,10 +388,22 @@ def main() -> None:
 
     p_ana = sub.add_parser("analyze", help="Analyze any audio file (LUFS, peak, 7-band spectrum, stereo, warnings)")
     p_ana.add_argument("file", help="Path to audio file")
+    p_ana.add_argument("--profile", choices=["full_mix", "acoustic", "sfx"], default="full_mix", help="Diagnostic threshold profile")
     p_ana.set_defaults(func=cmd_analyze)
 
-    p_pre = sub.add_parser("presets", help="List all available synth presets, drums, SFX archetypes, and FX")
+    p_ins = sub.add_parser("inspect", help="Inspect a source audio file (metadata, polarity, onsets, phrases, BPM, key)")
+    p_ins.add_argument("file", help="Path to audio file")
+    p_ins.set_defaults(func=cmd_inspect)
+
+    p_pre = sub.add_parser("presets", help="List all available synth presets, user presets, drums, SFX archetypes, and FX")
+    p_pre.add_argument("--synth-params", action="store_true", help="Print full parameter schema (keys, types, ranges, defaults) for all synth modes")
     p_pre.set_defaults(func=cmd_presets)
+
+    p_sav = sub.add_parser("save-preset", help="Save a custom authored InstrumentSpec to ~/.sonix/presets/<name>.yaml")
+    p_sav.add_argument("name", help="Preset name")
+    p_sav.add_argument("spec", help="Path to InstrumentSpec YAML/JSON or MusicProjectSpec YAML/JSON")
+    p_sav.add_argument("--track", help="Track name to extract when spec is a MusicProjectSpec (defaults to first track)")
+    p_sav.set_defaults(func=cmd_save_preset)
 
     p_mid = sub.add_parser("midi-import", help="Convert a .mid file into a Sonix project YAML")
     p_mid.add_argument("midi", help="Input .mid file")

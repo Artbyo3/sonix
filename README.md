@@ -1,6 +1,6 @@
 # Sonix — Agent-First Universal Studio Audio Engine
 
-**Sonix** is an agent-first, zero-GUI universal studio audio engine designed to replace both a DAW (multi-track composition, real multi-sampled instruments, audio sampling, mixing, mastering) and a layered SFX pipeline for AI agents—eliminating the thin, synthetic Web Audio API sound.
+**Sonix** is an agent-first, zero-GUI universal studio audio engine designed to replace both a DAW (multi-track composition, real multi-sampled instruments, audio sampling, mixing, mastering) and a layered SFX pipeline for AI agents—eliminating the thin, synthetic Web Audio API sound across **any** musical style or sound-design task.
 
 ## One-Line Install
 
@@ -9,7 +9,7 @@ pip install git+https://github.com/Artbyo3/sonix.git
 sonix setup-soundfont
 ```
 
-`sonix setup-soundfont` downloads the native C++ **FluidSynth** engine and the **GeneralUser GS** studio SoundFont (128 real multi-sampled acoustic/orchestral instruments + 8 real drum kits) so acoustic tracks sound real—never plastic.
+`sonix setup-soundfont` downloads the native C++ **FluidSynth** engine and the **MuseScore General HQ** studio SoundFont (or pass `--lite` for GeneralUser GS) so acoustic and orchestral tracks sound realistic—never plastic.
 
 *(Optional: install `ffmpeg` on your PATH if you want `.mp3`/`.aac` export in addition to native 24-bit `.wav`, `.flac`, and `.ogg`.)*
 
@@ -28,30 +28,39 @@ Every demo below was authored declaratively by an AI agent and rendered offline 
 | **Cinematic Trailer Hit** | 4-layer procedural SFX (sub drop, transient crack, metallic body, rumble tail + Hall IR) | [▶ Listen](https://artbyo3.github.io/sonix/#impact) | [`sfx_pack.yaml`](examples/sfx_pack.yaml) |
 | **Plasma Cannon Blast** | Multi-layer Sci-Fi SFX (FM zap + sub boom + crackle + delay) | [▶ Listen](https://artbyo3.github.io/sonix/#plasma) | [`sfx_pack.yaml`](examples/sfx_pack.yaml) |
 
-### Install as an AI Agent Skill (Antigravity / Claude / Codex / Cursor)
+### Install as an AI Agent Skill (Antigravity / Claude / Codex / OpenCode / Cursor)
 
 Copy [`skill/SKILL.md`](skill/SKILL.md) into your global or workspace skills folder:
 
 - **Antigravity (global)**: `~/.gemini/config/skills/sonix-audio-engine/SKILL.md`
+- **OpenCode (global)**: `~/.config/opencode/skill/sonix/SKILL.md`
 - **Workspace**: `.agents/skills/sonix-audio-engine/SKILL.md`
 
 ## Quick Start
 
 ```bash
-# List all 23 synth presets, 15 drum voices, 22 SFX archetypes, and 21 studio FX
+# List all SoundFont instruments, synth presets, saved user presets, drums, SFX archetypes, and FX
 sonix presets
+sonix presets --synth-params
 
-# Render a full multi-track DAW project + stems + MIDI + JSON mix diagnostics
-sonix render examples/lofi_chill_track.yaml -o out.wav --stems ./stems --midi out.mid --analyze
+# Save a custom authored instrument to ~/.sonix/presets/<name>.yaml
+sonix save-preset my_custom_guitar project.yaml --track lead
 
-# Render a multi-layer SFX pack with organic variations
+# Inspect a source WAV/MP3/FLAC before sampling (SR, polarity, onsets, phrases, BPM, key)
+sonix inspect recording.wav
+
+# Fail-fast validate (schema, clip bounds, FX parameter ranges, file probes)
+sonix validate examples/lofi_chill_track.yaml
+
+# Render a full multi-track DAW project + stems + MIDI + profile-aware diagnostics + HTML player
+sonix render examples/lofi_chill_track.yaml -o out.wav --stems ./stems --midi out.mid --analyze --profile full_mix --player player.html
+
+# Render a multi-layer SFX pack or archetype with organic variations
 sonix sfx examples/sfx_pack.yaml -o ./sfx_out --analyze
-
-# Generate quick layered SFX variations from any built-in archetype
 sonix sfx cinematic_impact -o ./impacts --variations 4 --analyze
 
-# Analyze any audio file (LUFS, True Peak, Crest Factor, 7-band spectrum, stereo correlation, mix warnings)
-sonix analyze out.wav
+# Analyze any audio file (LUFS, True Peak, Crest Factor, 7-band spectrum, sections, warnings)
+sonix analyze out.wav --profile full_mix
 
 # Import any MIDI file into an editable Sonix YAML project
 sonix midi-import song.mid -o song.yaml
@@ -59,12 +68,14 @@ sonix midi-import song.mid -o song.yaml
 
 ## Architecture
 
-- **Multi-Engine Studio Synthesizer (`sonix/engines/synth.py`)**: PolyBLEP anti-aliased unison subtractive, 4-operator FM/PM, Karplus-Strong physical modeling, and additive/formant engines with 23 studio-tuned presets.
-- **Drum & Percussion Synthesizer (`sonix/engines/drums.py`)**: 15 drum voices across `modern`, `808`, `909`, `lofi`, `acoustic`, and `cinematic` kits with step-sequencer patterns, swing, and micro-timing humanization.
-- **Universal Audio Sampler & VST3 Host (`sonix/engines/sampler.py`)**: Load WAV/FLAC/MP3/OGG samples, pitch-shift, slice, reverse, loop, synthesize granular texture clouds, or host `.vst3` plugins via Spotify `pedalboard`.
-- **Layered SFX Pipeline (`sonix/engines/sfx.py`)**: 22 built-in archetypes (`cinematic_impact`, `explosion`, `plasma_blast`, `sword_clash`, `magic_cast`, `ui_confirm`, `footstep_gravel`, `thunder`, `rain_loop`, etc.), 11 composable layer primitives, and batch organic variation generation.
-- **DAW Mixer, C++ FX Rack & Mastering (`sonix/fx/`, `sonix/daw/`)**: C++ `pedalboard` FX, Mid-Side stereo width, asymmetric tape saturation, tempo-synced ping-pong delay, procedural & custom-IR convolution reverb, sidechain ducking, send/return buses, automation lanes, stem export, MIDI I/O, and ITU-R BS.1770-4 LUFS + True-Peak mastering.
-- **Agent "Ears" Diagnostics (`sonix/analysis/diagnostics.py`)**: Structured JSON telemetry (LUFS, True Peak, Crest Factor, 7-band spectral balance, stereo phase correlation, and actionable mix warnings) enabling autonomous `render -> analyze -> fix -> re-render` loops.
+- **Multi-Sampled SoundFont Engine (`sonix/engines/soundfont.py`)**: Native FluidSynth SF2/SF3 playback across acoustic, orchestral, rock, jazz, keyboard, and drum kits with automatic MIDI CC11 phrasing swells and vibrato.
+- **Multi-Engine Studio Synthesizer (`sonix/engines/synth.py`)**: PolyBLEP unison subtractive & wavetable, 4-operator FM/PM, Karplus-Strong physical modeling, modal resonators, and additive/formant engines with 34 presets, full CLI-discoverable parameter schema, and opt-in per-voice organic imperfection.
+- **Persistent User Preset Registry (`sonix/presets_registry.py`)**: Save, list, and reuse custom layered or deeply parameterized `InstrumentSpec` presets from `~/.sonix/presets/`.
+- **Drum & Percussion Synthesizer (`sonix/engines/drums.py`)**: 15 drum voices across `modern`, `808`, `909`, `lofi`, `acoustic`, `cinematic`, and `breakbeat` kits with step-sequencer patterns, swing, micro-timing humanization, and per-hit variation.
+- **Universal Audio Sampler & VST3 Host (`sonix/engines/sampler.py`)**: Load WAV/FLAC/MP3/OGG samples, probe onsets/phrases/BPM/key/polarity, pitch-shift, tempo-warp, slice, reverse, varispeed tape-rewind, synthesize granular clouds, or host `.vst3` plugins via Spotify `pedalboard`.
+- **Layered SFX Pipeline (`sonix/engines/sfx.py`)**: 23 built-in archetypes, 12 composable layer primitives (`pulse_train`, `sub_drop`, `modal_hit`, etc.), shared physical parameter curves, and batch organic variation generation.
+- **Fail-Fast Validation, DAW Mixer, C++ FX Rack & Mastering (`sonix/validation.py`, `sonix/fx/`, `sonix/daw/`)**: Pre-render validation for clip bounds and FX parameter ranges, 28 C++ `pedalboard` & custom FX units (`amp_sim`, `tape_wobble`, `shimmer_reverb`, `ott`, `tape_stop`, `time_rewind`, etc.), sidechain ducking, send/return buses, automation lanes, stem export, and ITU-R BS.1770-4 LUFS + True-Peak mastering.
+- **Agent "Ears" Diagnostics (`sonix/analysis/diagnostics.py`)**: Profile-aware (`full_mix`, `acoustic`, `sfx`) JSON telemetry with per-track RMS/LUFS & dead-track detection, per-section energy, source-file polarity preflight, 7-band spectral balance, stereo phase correlation, and actionable warnings.
 
 ## License
 

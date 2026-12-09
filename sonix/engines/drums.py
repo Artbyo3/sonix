@@ -102,6 +102,32 @@ def render_drum_hit(
             ], axis=0).astype(np.float32)
             return (real_hit * vel).astype(np.float32)
 
+    mv = float(np.clip(p.get("micro_variation", 0.15), 0.0, 1.0))
+    eff_vel = float(np.clip(vel * (1.0 + rng.uniform(-0.03, 0.03) * mv), 0.05, 1.0)) if mv > 0.0 else vel
+    hit = _synthesize_drum_hit(v, eff_vel, sr, kit, midi_note, p, rng)
+    if mv > 0.0 and hit.shape[1] > 16:
+        rate = float(1.0 + rng.uniform(-0.012, 0.012) * mv)
+        n_src = hit.shape[1]
+        n_out = max(16, int(round(n_src / rate)))
+        idx = np.linspace(0.0, float(n_src - 1), n_out)
+        xs = np.arange(n_src, dtype=np.float64)
+        hit = np.stack([
+            np.interp(idx, xs, hit[0]),
+            np.interp(idx, xs, hit[1]),
+        ], axis=0).astype(np.float32)
+    return hit
+
+
+def _synthesize_drum_hit(
+    v: str,
+    vel: float,
+    sr: int,
+    kit: str,
+    midi_note: float | None,
+    p: Dict[str, Any],
+    rng: np.random.Generator,
+) -> np.ndarray:
+
     if v in ("kick", "bd"):
         dur = float(p.get("decay", 0.42 if kit != "lofi" else 0.32))
         n = int(dur * sr)
@@ -254,4 +280,4 @@ def render_drum_hit(
         right = np.tanh((body + rumble_r + hit) * 1.6) * vel
         return np.stack([left.astype(np.float32), right.astype(np.float32)], axis=0)
 
-    return render_drum_hit("kick", velocity, sr, kit=kit, params=p, rng=rng)
+    return _synthesize_drum_hit("kick", vel, sr, kit, None, p, rng)

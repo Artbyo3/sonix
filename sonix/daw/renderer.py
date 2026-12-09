@@ -20,6 +20,10 @@ from ..engines.sfx import render_sfx_asset
 from ..engines.soundfont import preflight_soundfont, render_soundfont_track
 from ..fx.rack import apply_fx_chain, apply_sidechain
 from ..fx.mastering import master_audio
+from ..presets_registry import load_user_preset
+from ..engines.synth import SYNTH_PRESETS
+from ..engines.soundfont import SOUNDFONT_INSTRUMENTS
+from ..engines.sfx import SFX_ARCHETYPES
 
 _STEP_VEL = {"X": 1.0, "x": 0.85, "o": 0.55, "g": 0.28}
 
@@ -222,10 +226,36 @@ def _render_clip_audio(clip: AudioClipSpec, sr: int, bpm: float) -> np.ndarray:
     if clip.start_sec > 0.0 or clip.end_sec is not None:
         s_i = max(0, int(clip.start_sec * sr))
         e_i = int(clip.end_sec * sr) if clip.end_sec is not None else audio.shape[1]
-        audio = audio[:, s_i:max(s_i + 16, min(e_i, audio.shape[1]))].copy()
+        dur_s = audio.shape[1] / float(sr)
+        if s_i >= audio.shape[1]:
+            raise ValueError(
+                f"Clip start_sec={clip.start_sec:g}s exceeds file '{clip.path}' duration ({dur_s:.3f}s)."
+            )
+        if e_i <= s_i:
+            raise ValueError(
+                f"Clip end_sec={clip.end_sec:g}s must exceed start_sec={clip.start_sec:g}s for '{clip.path}'."
+            )
+        audio = audio[:, s_i:min(e_i, audio.shape[1])].copy()
 
     if clip.trim_silence:
         audio = _trim_silence_stereo(audio, top_db=clip.trim_db)
+
+    if clip.tempo_warp:
+        rate: Optional[float] = None
+        if clip.source_bpm is not None:
+            rate = float(bpm) / float(clip.source_bpm)
+        elif clip.duration_beats is not None and audio.shape[1] > 16:
+            target_s = float(clip.duration_beats) * sec_per_beat
+            cur_s = float(audio.shape[1]) / float(sr)
+            if target_s > 0.02:
+                rate = cur_s / target_s
+        if rate is not None and abs(rate - 1.0) > 1e-3:
+            import librosa
+            clamped_rate = float(np.clip(rate, 0.25, 4.0))
+            l = librosa.effects.time_stretch(audio[0], rate=clamped_rate)
+            r = librosa.effects.time_stretch(audio[1], rate=clamped_rate)
+            n_min = min(len(l), len(r))
+            audio = np.stack([l[:n_min], r[:n_min]], axis=0).astype(np.float32)
 
     if abs(clip.pitch_semitones) > 1e-4:
         audio = _pitch_shift_resample(audio, clip.pitch_semitones)
@@ -377,6 +407,28 @@ def _render_track_dry(
         return buf
 
     inst = track.instrument
+    if not inst.layers:
+        is_builtin = (
+            (inst.engine == "synth" and inst.preset in SYNTH_PRESETS)
+            or (inst.engine == "soundfont" and inst.preset in SOUNDFONT_INSTRUMENTS)
+            or (inst.engine == "drums" and inst.preset in ("modern", "808", "909", "lofi", "acoustic", "cinematic", "breakbeat"))
+            or (inst.engine == "sfx" and inst.preset in SFX_ARCHETYPES)
+        )
+        if not is_builtin:
+            user_inst = load_user_preset(inst.preset)
+            if user_inst is not None:
+                merged_params = dict(user_inst.params)
+                merged_params.update(inst.params)
+                resolved_inst = user_inst.model_copy(update={"params": merged_params})
+                return _render_track_dry(
+                    track.model_copy(update={"instrument": resolved_inst}),
+                    total_samples,
+                    sr,
+                    bpm,
+                    rng,
+                    tempo_map=tempo_map,
+                )
+
     if inst.engine == "soundfont":
         buf = render_soundfont_track(track, total_samples, sr, bpm, rng, tempo_map=tempo_map)
     else:

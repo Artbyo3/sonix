@@ -58,6 +58,8 @@ class AudioClipSpec(BaseModel):
     reverse: bool = False
     time_rewind: bool = Field(False, description="Accelerating varispeed reverse tape-rewind effect")
     rewind_speed_curve: float = Field(1.45, ge=0.5, le=4.0, description="Speed acceleration exponent when time_rewind=True")
+    tempo_warp: bool = Field(False, description="Time-stretch clip to duration_beats or project BPM without pitch shift")
+    source_bpm: Optional[float] = Field(None, gt=10.0, lt=400.0, description="Optional source BPM for tempo_warp")
 
 
 class NoteEvent(BaseModel):
@@ -193,6 +195,7 @@ class MasterSpec(BaseModel):
     warmth: float = Field(0.15, ge=0.0, le=1.0, description="Subtle analog harmonic saturation")
     stereo_width: float = Field(1.05, ge=0.0, le=2.0)
     auto_balance: bool = Field(False, description="Automatic mastering spectral balance EQ guard (prevents bass-heavy or veiled mixes)")
+    diagnostic_profile: Literal["full_mix", "acoustic", "sfx"] = Field("full_mix", description="Diagnostic threshold profile for analyze")
     fx: List[FxUnitSpec] = Field(default_factory=list)
 
 

@@ -723,6 +723,131 @@ SYNTH_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
+SYNTH_PARAM_SCHEMA: Dict[str, Dict[str, Dict[str, Any]]] = {
+    "common": {
+        "mode": {"type": "str", "choices": ["subtractive", "fm", "physical", "modal", "additive"], "default": "subtractive", "description": "Synthesis engine mode"},
+        "imperfection": {"type": "float", "range": [0.0, 1.0], "default": 0.0, "description": "Macro organic voice imperfection scaling pitch/amp jitter, drift, and breath noise"},
+        "pitch_jitter_cents": {"type": "float", "range": [0.0, 100.0], "default": 0.0, "description": "Per-note random pitch offset in cents"},
+        "amp_jitter": {"type": "float", "range": [0.0, 0.5], "default": 0.0, "description": "Per-note random gain variation ratio"},
+        "drift_cents": {"type": "float", "range": [0.0, 50.0], "default": 0.0, "description": "Slow intra-note pitch wander in cents"},
+        "breath_noise": {"type": "float", "range": [0.0, 0.25], "default": 0.0, "description": "Envelope-following bandpass breath/friction partial noise"},
+    },
+    "subtractive": {
+        "wave": {"type": "str", "choices": ["saw", "square", "pulse", "triangle", "sine", "wavetable"], "default": "saw", "description": "Primary oscillator waveform"},
+        "wave2": {"type": "str|null", "choices": ["saw", "square", "pulse", "triangle", "sine"], "default": None, "description": "Optional secondary oscillator"},
+        "wave2_semitones": {"type": "float", "range": [-36.0, 36.0], "default": 0.0, "description": "Secondary oscillator pitch offset"},
+        "wave2_mix": {"type": "float", "range": [0.0, 1.0], "default": 0.35, "description": "Secondary oscillator blend"},
+        "pulse_width": {"type": "float", "range": [0.05, 0.95], "default": 0.5, "description": "Duty cycle for pulse/square wave"},
+        "wt_style": {"type": "str", "choices": ["neuro", "vocal", "metallic", "glass"], "default": "neuro", "description": "Wavetable harmonic bank when wave=wavetable"},
+        "wt_morph": {"type": "float", "range": [0.0, 1.0], "default": 0.5, "description": "Base wavetable morph position"},
+        "unison": {"type": "int", "range": [1, 16], "default": 3, "description": "Unison voice count"},
+        "detune_cents": {"type": "float", "range": [0.0, 100.0], "default": 12.0, "description": "Unison spread detune in cents"},
+        "stereo_spread": {"type": "float", "range": [0.0, 1.0], "default": 0.7, "description": "Stereo pan spread across unison voices"},
+        "sub_mix": {"type": "float", "range": [0.0, 1.0], "default": 0.2, "description": "Sub-octave sine blend"},
+        "noise_mix": {"type": "float", "range": [0.0, 1.0], "default": 0.0, "description": "White noise floor blend"},
+        "analog_drift": {"type": "float", "range": [0.0, 5.0], "default": 0.35, "description": "Per-voice oscillator phase drift"},
+        "attack": {"type": "float", "range": [0.001, 10.0], "default": 0.015, "description": "Amp attack (s)"},
+        "decay": {"type": "float", "range": [0.005, 10.0], "default": 0.3, "description": "Amp decay (s)"},
+        "sustain": {"type": "float", "range": [0.0, 1.0], "default": 0.7, "description": "Amp sustain level"},
+        "release": {"type": "float", "range": [0.005, 10.0], "default": 0.35, "description": "Amp release (s)"},
+        "cutoff_hz": {"type": "float", "range": [35.0, 20000.0], "default": 2400.0, "description": "Lowpass base cutoff (Hz)"},
+        "filter_env_hz": {"type": "float", "range": [0.0, 18000.0], "default": 3200.0, "description": "Filter envelope sweep depth (Hz)"},
+        "filter_attack": {"type": "float", "range": [0.001, 10.0], "default": 0.01, "description": "Filter attack (s)"},
+        "filter_decay": {"type": "float", "range": [0.005, 10.0], "default": 0.35, "description": "Filter decay (s)"},
+        "filter_sustain": {"type": "float", "range": [0.0, 1.0], "default": 0.25, "description": "Filter sustain level"},
+        "filter_release": {"type": "float", "range": [0.005, 10.0], "default": 0.35, "description": "Filter release (s)"},
+        "resonance": {"type": "float", "range": [0.0, 0.95], "default": 0.22, "description": "Filter resonance"},
+        "drive": {"type": "float", "range": [1.0, 5.0], "default": 1.15, "description": "Pre-filter tanh drive"},
+        "keytrack": {"type": "float", "range": [0.0, 1.0], "default": 0.35, "description": "Filter cutoff keyboard tracking"},
+        "vibrato_hz": {"type": "float", "range": [0.0, 20.0], "default": 0.0, "description": "Delayed vibrato rate (Hz)"},
+        "vibrato_cents": {"type": "float", "range": [0.0, 100.0], "default": 0.0, "description": "Vibrato depth in cents"},
+        "lfo_rate_hz": {"type": "float", "range": [0.0, 40.0], "default": 0.0, "description": "Free-running LFO rate (Hz)"},
+        "lfo_beats": {"type": "float", "range": [0.0625, 32.0], "default": 0.0, "description": "Tempo-synced LFO period in beats"},
+        "lfo_shape": {"type": "str", "choices": ["sine", "tri", "saw", "square"], "default": "sine", "description": "LFO waveform"},
+        "lfo_cutoff_hz": {"type": "float", "range": [-10000.0, 10000.0], "default": 0.0, "description": "LFO filter cutoff depth (Hz)"},
+        "lfo_amp": {"type": "float", "range": [0.0, 1.0], "default": 0.0, "description": "LFO tremolo depth"},
+        "lfo_pitch_cents": {"type": "float", "range": [-200.0, 200.0], "default": 0.0, "description": "LFO pitch depth in cents"},
+    },
+    "fm": {
+        "attack": {"type": "float", "range": [0.001, 10.0], "default": 0.004, "description": "Amp attack (s)"},
+        "decay": {"type": "float", "range": [0.005, 10.0], "default": 0.8, "description": "Amp decay (s)"},
+        "sustain": {"type": "float", "range": [0.0, 1.0], "default": 0.25, "description": "Amp sustain level"},
+        "release": {"type": "float", "range": [0.005, 10.0], "default": 0.5, "description": "Amp release (s)"},
+        "mod1_ratio": {"type": "float", "range": [0.1, 32.0], "default": 1.0, "description": "Primary modulator frequency ratio"},
+        "mod1_index": {"type": "float", "range": [0.0, 15.0], "default": 2.2, "description": "Primary FM modulation index"},
+        "mod1_decay": {"type": "float", "range": [0.005, 10.0], "default": 0.45, "description": "Primary modulator envelope decay (s)"},
+        "mod2_ratio": {"type": "float", "range": [0.1, 32.0], "default": 14.0, "description": "Transient modulator frequency ratio"},
+        "mod2_index": {"type": "float", "range": [0.0, 15.0], "default": 0.6, "description": "Transient FM modulation index"},
+        "mod2_decay": {"type": "float", "range": [0.003, 10.0], "default": 0.06, "description": "Transient modulator decay (s)"},
+        "car2_ratio": {"type": "float", "range": [0.1, 16.0], "default": 2.0, "description": "Secondary carrier frequency ratio"},
+        "car2_mix": {"type": "float", "range": [0.0, 1.0], "default": 0.2, "description": "Secondary carrier blend"},
+        "stereo_detune_hz": {"type": "float", "range": [0.0, 20.0], "default": 0.6, "description": "Left/right carrier frequency offset (Hz)"},
+        "tremolo_hz": {"type": "float", "range": [0.0, 20.0], "default": 0.0, "description": "Stereo panning tremolo rate (Hz)"},
+        "tremolo_depth": {"type": "float", "range": [0.0, 1.0], "default": 0.0, "description": "Stereo tremolo depth"},
+        "cutoff_hz": {"type": "float", "range": [50.0, 20000.0], "default": 18000.0, "description": "Post-FM lowpass cutoff (Hz)"},
+        "drive": {"type": "float", "range": [1.0, 5.0], "default": 1.1, "description": "Output tanh drive"},
+    },
+    "physical": {
+        "damping": {"type": "float", "range": [0.90, 0.9995], "default": 0.996, "description": "String loop feedback damping"},
+        "brightness": {"type": "float", "range": [0.05, 0.95], "default": 0.55, "description": "Pluck excitation and loop brightness"},
+        "pick_pos": {"type": "float", "range": [0.05, 0.5], "default": 0.22, "description": "Comb pluck position along string"},
+        "release": {"type": "float", "range": [0.05, 10.0], "default": 0.8, "description": "Tail decay time after note off (s)"},
+    },
+    "modal": {
+        "mode_ratios": {"type": "list[float]", "default": [1.0, 2.0, 3.0, 4.18, 5.42], "description": "Resonant partial frequency ratios"},
+        "mode_amps": {"type": "list[float]", "default": [1.0, 0.55, 0.28, 0.14, 0.08], "description": "Per-mode initial amplitudes"},
+        "mode_decays": {"type": "list[float]", "default": [1.6, 0.95, 0.55, 0.30, 0.18], "description": "Per-mode decay time constants (s)"},
+        "brightness": {"type": "float", "range": [0.1, 1.0], "default": 0.7, "description": "High-mode rolloff and mallet click brightness"},
+        "mallet_ms": {"type": "float", "range": [0.5, 100.0], "default": 6.0, "description": "Mallet strike rise time (ms)"},
+        "release": {"type": "float", "range": [0.05, 10.0], "default": 1.8, "description": "Resonator tail window (s)"},
+    },
+    "additive": {
+        "attack": {"type": "float", "range": [0.001, 10.0], "default": 0.25, "description": "Amp attack (s)"},
+        "decay": {"type": "float", "range": [0.005, 10.0], "default": 0.4, "description": "Amp decay (s)"},
+        "sustain": {"type": "float", "range": [0.0, 1.0], "default": 0.8, "description": "Amp sustain level"},
+        "release": {"type": "float", "range": [0.005, 10.0], "default": 0.9, "description": "Amp release (s)"},
+        "harmonics": {"type": "list[float]", "default": [1.0, 0.5, 0.35, 0.2, 0.15, 0.1, 0.06, 0.04], "description": "Harmonic partial amplitudes"},
+        "formants_hz": {"type": "list[[float, float]]|null", "default": None, "description": "Optional list of [center_hz, bandwidth_hz] vocal formants"},
+    },
+}
+
+
+def _apply_pitch_drift(stereo: np.ndarray, sr: int, drift_cents: float, rng: np.random.Generator) -> np.ndarray:
+    n = stereo.shape[1]
+    if n < 32 or drift_cents <= 1e-4:
+        return stereo
+    t = np.arange(n, dtype=np.float64) / sr
+    r1 = 0.6 + rng.random() * 0.9
+    r2 = 2.1 + rng.random() * 1.4
+    p1 = rng.random() * 2.0 * np.pi
+    p2 = rng.random() * 2.0 * np.pi
+    cents_curve = drift_cents * (0.65 * np.sin(2.0 * np.pi * r1 * t + p1) + 0.35 * np.sin(2.0 * np.pi * r2 * t + p2))
+    speeds = 2.0 ** (cents_curve / 1200.0)
+    pos = np.clip(np.cumsum(speeds) - 1.0, 0.0, max(0.0, n - 1.001))
+    idx = np.arange(n, dtype=np.float64)
+    l = np.interp(pos, idx, stereo[0]).astype(np.float32)
+    r = np.interp(pos, idx, stereo[1]).astype(np.float32)
+    return np.stack([l, r], axis=0)
+
+
+def _apply_breath_noise(stereo: np.ndarray, sr: int, amount: float, rng: np.random.Generator) -> np.ndarray:
+    n = stereo.shape[1]
+    if n < 32 or amount <= 1e-5:
+        return stereo
+    mono_abs = 0.5 * (np.abs(stereo[0]) + np.abs(stereo[1]))
+    win = max(16, int(0.015 * sr))
+    ker = np.ones(win, dtype=np.float32) / float(win)
+    env = np.convolve(mono_abs, ker, mode="same")
+    peak_env = float(np.max(env)) + 1e-6
+    env_norm = env / peak_env
+    nyq = sr * 0.5
+    b, a = signal.butter(2, [np.clip(700.0 / nyq, 0.01, 0.4), np.clip(4800.0 / nyq, 0.1, 0.95)], btype="band")
+    nl = signal.lfilter(b, a, rng.normal(0.0, 1.0, n)).astype(np.float32)
+    nr = signal.lfilter(b, a, rng.normal(0.0, 1.0, n)).astype(np.float32)
+    breath = np.stack([nl, nr], axis=0) * (env_norm * peak_env * float(amount))[None, :]
+    return (stereo + breath).astype(np.float32)
+
+
 def render_synth_note(
     midi_note: float,
     dur_sec: float,
@@ -739,15 +864,36 @@ def render_synth_note(
     if params:
         cfg.update(params)
 
-    freq = midi_to_freq(midi_note)
+    imp = float(np.clip(cfg.get("imperfection", 0.0), 0.0, 1.0))
+    pitch_jitter_cents = float(cfg.get("pitch_jitter_cents", 5.0 * imp if imp > 0.0 else 0.0))
+    amp_jitter = float(cfg.get("amp_jitter", 0.08 * imp if imp > 0.0 else 0.0))
+    drift_cents = float(cfg.get("drift_cents", 4.0 * imp if imp > 0.0 else 0.0))
+    breath_noise = float(cfg.get("breath_noise", 0.015 * imp if imp > 0.0 else 0.0))
+
+    effective_midi = float(midi_note)
+    if pitch_jitter_cents > 1e-4:
+        effective_midi += float(rng.uniform(-pitch_jitter_cents, pitch_jitter_cents)) / 100.0
+
+    freq = midi_to_freq(effective_midi)
     mode = cfg.get("mode", "subtractive")
 
     if mode == "fm":
-        return _synth_fm(freq, dur_sec, velocity, sr, cfg, rng)
-    if mode == "physical":
-        return _synth_physical_pluck(freq, dur_sec, velocity, sr, cfg, rng)
-    if mode == "modal":
-        return _synth_modal(freq, dur_sec, velocity, sr, cfg, rng)
-    if mode == "additive":
-        return _synth_additive(freq, dur_sec, velocity, sr, cfg, rng)
-    return _synth_subtractive(freq, dur_sec, velocity, sr, cfg, rng)
+        audio = _synth_fm(freq, dur_sec, velocity, sr, cfg, rng)
+    elif mode == "physical":
+        audio = _synth_physical_pluck(freq, dur_sec, velocity, sr, cfg, rng)
+    elif mode == "modal":
+        audio = _synth_modal(freq, dur_sec, velocity, sr, cfg, rng)
+    elif mode == "additive":
+        audio = _synth_additive(freq, dur_sec, velocity, sr, cfg, rng)
+    else:
+        audio = _synth_subtractive(freq, dur_sec, velocity, sr, cfg, rng)
+
+    if drift_cents > 1e-4:
+        audio = _apply_pitch_drift(audio, sr, drift_cents, rng)
+    if breath_noise > 1e-5:
+        audio = _apply_breath_noise(audio, sr, breath_noise, rng)
+    if amp_jitter > 1e-4:
+        gain = float(1.0 + rng.uniform(-amp_jitter, amp_jitter))
+        audio = (audio * gain).astype(np.float32)
+
+    return audio

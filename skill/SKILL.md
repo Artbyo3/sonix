@@ -9,7 +9,7 @@ description: >-
   to bare Web Audio API oscillators.
 ---
 
-# Sonix — Universal Agent DAW & SFX Engine (v0.8.1)
+# Sonix — Universal Agent DAW & SFX Engine (v0.9.0)
 
 Sonix (`sonix` CLI) is a style-neutral DAW and procedural SFX engine rendering 48 kHz WAV/FLAC/MP3 audio. Treat it like a blank studio DAW: **never force a house sound, genre template, synth layers, `ott`, or `shimmer_reverb` unless the user's goal calls for them.** Dry single-instrument tracks, raw live-band mixes, classical/acoustic ensembles, ambient/drone pieces, sample-driven beats, experimental noise, and procedural foley are all equally valid.
 
@@ -18,24 +18,27 @@ Sonix (`sonix` CLI) is a style-neutral DAW and procedural SFX engine rendering 4
 ```powershell
 sonix --version                                    # Verify installed version
 sonix setup-soundfont                              # One-time FluidSynth + HQ SoundFont (--lite for lighter SF2)
-sonix presets                                      # Full catalog: soundfont, synth, drums, sfx archetypes & FX
-sonix validate project.yaml                        # Schema-check spec without rendering
-sonix render project.yaml -o out.wav --analyze --auto-balance --cache --player player.html
+sonix presets                                      # Built-in + user presets, drums, SFX archetypes & FX
+sonix presets --synth-params                       # Full key/type/range/default schema for all 5 synth modes
+sonix save-preset <name> <spec.yaml> [--track t]   # Persist authored InstrumentSpec to ~/.sonix/presets/
+sonix inspect <audio_file>                         # Probe SR, channels, polarity, onsets, phrases, BPM, key
+sonix validate project.yaml                        # Fail-fast check: schema, clip bounds, FX ranges, files
+sonix render project.yaml -o out.wav --analyze --profile full_mix|acoustic|sfx --auto-balance --cache --player player.html
 sonix sfx <archetype> -o sfx.wav --param k=v --variations 4 --analyze --player sfx.html
-sonix analyze out.wav                              # LUFS, True Peak, 7-band spectrum, stereo corr, warnings
+sonix analyze out.wav --profile full_mix|acoustic|sfx
 ```
 *Linux without root:* extract `fluidsynth` + `libfluidsynth3` `.deb`s into `~/.sonix/rootfs` and place an executable wrapper setting `LD_LIBRARY_PATH` at `~/.sonix/bin/fluidsynth/fluidsynth` (auto-discovered by `sonix`).
 
 ## 2. Engines & Sound Sources
 
-Pick whichever engine(s) fit the requested audio — run `sonix presets` to browse all available instruments/presets rather than relying on a fixed subset:
-- **`soundfont`**: Sampled acoustic, electric, orchestral, keyboard, and drum kits via FluidSynth (`preset` or custom `soundfont_path`).
-- **`synth`**: Analog, FM, wavetable, physical Karplus-Strong, and modal instruments (`preset` + optional `params`).
-- **`drums`**: Acoustic/electronic/breakbeat one-shot kits (`preset: modern|808|909|lofi|acoustic|cinematic|breakbeat`). Supports per-note `stutter` (`1–32`) and `reverse: true`.
-- **`sampler`**: Real audio files via `clips` (WAV/MP3/FLAC/OGG) with `start_sec`, `end_sec`, `duration_beats`, `pitch_semitones`, `trim_silence`, `trim_db`, `normalize_rms_db`, `fade_ms`, `reverse`, `time_rewind`, `rewind_speed_curve`; or pitched/sliced `notes` via `sample_path`/`sample_map`/`slice_index`.
-- **`sfx`**: Built-in procedural archetypes (`pitch: <archetype>` on music tracks, or standalone `SfxAssetSpec` with custom multi-layer `layers:` + shared `curves:`/`bind:`). Check `sonix presets` archetypes + `--param` before hand-authoring multi-layer SFX.
+Run `sonix presets` to browse all available sources rather than relying on a fixed subset:
+- **`soundfont`**: Multi-sampled acoustic, electric, orchestral, keyboard, and drum kits via FluidSynth (`preset` or custom `soundfont_path`).
+- **`synth`**: Subtractive/wavetable, 4-op FM, Karplus-Strong physical, modal, and additive synthesis (`preset` + optional `params`, incl. opt-in organic `imperfection`, `pitch_jitter_cents`, `amp_jitter`, `drift_cents`, `breath_noise` — run `sonix presets --synth-params` for all keys/ranges).
+- **`drums`**: Acoustic/electronic/breakbeat one-shot kits (`preset: modern|808|909|lofi|acoustic|cinematic|breakbeat`). Supports per-note `stutter` (`1–32`), `reverse: true`, and `params.micro_variation` (`0.0–1.0`, default `0.15`).
+- **`sampler`**: Real audio files via `clips` (WAV/MP3/FLAC/OGG) with `start_sec`, `end_sec`, `duration_beats`, `pitch_semitones`, `trim_silence`, `trim_db`, `normalize_rms_db`, `fade_ms`, `reverse`, `time_rewind`, `rewind_speed_curve`, `tempo_warp`, `source_bpm`; or pitched/sliced `notes` via `sample_path`/`sample_map`/`slice_index`. Run `sonix inspect <file>` first to find clean phrase windows, polarity, and BPM/key.
+- **`sfx`**: Built-in procedural archetypes (`pitch: <archetype>` on music tracks, or standalone `SfxAssetSpec` with custom multi-layer `layers:` + shared `curves:`/`bind:`). Check `sonix presets` archetypes + `--param` first.
 - **`vst3`**: External VST3 instruments (`plugin_path`) or effects (`fx: {type: vst3, params: {path, plugin_params}}`).
-- **Optional Layering**: Any track `instrument` may define `layers: [{engine, preset, gain_db, pan, octave_shift, detune_cents, params}]` *only when* blending sources serves the intended timbre.
+- **User Presets & Optional Layering**: Reference any saved `~/.sonix/presets/<name>.yaml` by `preset: <name>`, or blend sources via `layers: [{engine, preset, gain_db, pan, octave_shift, detune_cents, params}]` *only when* layering serves the timbre.
 
 ## 3. Compact YAML Spec Reference
 
@@ -45,57 +48,54 @@ Default to compact shorthand (`phrases`, `chords`, `melody`, `patterns`) over ve
 - **Expressive track options:** `humanize_ms`, `humanize_velocity`, `swing`, `auto_expression` (MIDI CC11 swells + vibrato on held notes), `dropouts: [[start_beat, end_beat]]`, `sends: {bus: dB}`, `automation` (`volume_db`, `pan`, `lowpass_hz`, `highpass_hz`, `expression`, `modulation`).
 
 ```yaml
-name: project_name
-bpm: 120.0
+name: <project_name>
+bpm: <tempo_bpm>
 sample_rate: 48000
-duration_beats: 64           # Optional; auto-inferred if omitted
+duration_beats: <total_beats> # Optional; auto-inferred if omitted
 tail_seconds: 3.0
 seed: 42
-tempo_map: [{beat: 0, value: 120}, {beat: 56, value: 120}, {beat: 64, value: 96}] # Optional BPM curve
+tempo_map: [{beat: 0, value: <bpm_start>}, {beat: 32, value: <bpm_end>}] # Optional BPM curve
 
 phrases:
-  prog_a: "Am7:4 | Fmaj7:4 | Dm7:4 | E7:4"
+  section_a: "<CHORD_OR_NOTE_1>:4 | <CHORD_OR_NOTE_2>:4"
 
 buses:
-- name: room
+- name: <bus_name>
   volume_db: -8.0
   fx: [{type: highpass, params: {cutoff_hz: 220}}, {type: convolution_reverb, params: {style: room, decay_sec: 1.4, mix: 1.0}}]
 
 tracks:
-- name: drums
-  instrument: {engine: soundfont, preset: drum_standard}
+- name: <rhythm_track>
+  instrument: {engine: <soundfont|drums>, preset: <kit_or_preset>}
   humanize_ms: 4.0
   patterns:
-  - {drum: kick, pattern: "X.......X.......", steps_per_beat: 4.0, start_beat: 0.0, repeat: 8, variation: 0.2}
-  - {drum: snare, pattern: "....X.......X...", steps_per_beat: 4.0, start_beat: 0.0, repeat: 8, fill_every_bars: 4}
+  - {drum: kick, pattern: "<16_STEP_PATTERN>", steps_per_beat: 4.0, start_beat: 0.0, repeat: 4, variation: 0.2}
 
-- name: harmony
-  instrument: {engine: soundfont, preset: grand_piano}
-  phrase_refs: [{phrase: prog_a, beat: 0.0, repeat: 2, octave: 3, strum_ms: 20, spread: true, gate: 0.95}]
-  sends: {room: -10.0}
-
-- name: lead
-  instrument: {engine: soundfont, preset: violin}
+- name: <harmony_or_melody_track>
+  instrument: {engine: <soundfont|synth>, preset: <preset>}
   auto_expression: true
-  melody: [{beat: 16.0, seq: "A4:1.5 C5:0.5 E5:2@0.92 | D5:1 C5:1 B4:2"}]
-  sidechain: {source_track: drums, threshold_db: -22.0, ratio: 4.0, attack_ms: 4.0, release_ms: 110.0, depth_db: -5.0}
+  phrase_refs: [{phrase: section_a, beat: 0.0, repeat: 2, octave: 3, strum_ms: 20, spread: true, gate: 0.95}]
+  melody: [{beat: 8.0, seq: "<NOTE_1>:1.5 <NOTE_2>:0.5 <NOTE_3>:2@0.9"}]
+  sidechain: {source_track: <rhythm_track>, threshold_db: -22.0, ratio: 4.0, attack_ms: 4.0, release_ms: 110.0, depth_db: -5.0}
+  sends: {<bus_name>: -10.0}
 
-- name: audio_clips
+- name: <sample_track>
   instrument: {engine: sampler}
-  clips: [{path: ./sample.wav, beat: 0.0, trim_silence: true, normalize_rms_db: -15.0, fade_ms: 12.0}]
+  clips: [{path: ./<audio>.wav, beat: 0.0, start_sec: 0.0, trim_silence: true, tempo_warp: false, normalize_rms_db: -15.0, fade_ms: 12.0}]
 
 master:
-  target_lufs: -12.0         # Match genre (e.g. -16 to -14 acoustic/classical, -12 to -9 rock/electronic)
+  target_lufs: -12.0         # Match genre/medium (e.g. -18..-14 acoustic/classical, -12..-9 rock/electronic)
   true_peak_db: -1.0
   glue_compression: true
   warmth: 0.15
   stereo_width: 1.05
   auto_balance: true         # Optional spectral-balance EQ guard (or pass --auto-balance)
+  diagnostic_profile: full_mix # full_mix | acoustic | sfx
 ```
 
 ### Custom Mechanical / Procedural SFX (`SfxAssetSpec`)
 ```yaml
-name: custom_sfx
+name: <custom_sfx>
 curves:
   rpm: {points: [{t: 0.0, value: 180}, {t: 1.2, value: 2200}], jitter: 0.05, smooth_ms: 12.0}
 layers:
@@ -108,24 +108,22 @@ layers:
 
 ## 4. FX Parameter Reference
 
-Use only the FX that serve the target style (all `params` optional with sensible defaults):
+Use only FX that serve the target style (`sonix validate` verifies all types & ranges):
 - **EQ/Filter:** `highpass`/`lowpass` (`cutoff_hz`), `peak_eq`/`low_shelf`/`high_shelf` (`freq_hz`, `gain_db`, `q`)
 - **Dynamics:** `compressor` (`threshold_db`, `ratio`, `attack_ms`, `release_ms`), `limiter` (`threshold_db`, `release_ms`), `gate` (`threshold_db`, `ratio`, `attack_ms`, `release_ms`), `ott` (`depth`, `low_hz`, `high_hz`, `upward_db`, `out_gain_db`)
-- **Space/Time:** `reverb` (`room_size`, `damping`, `wet`, `dry`, `width`), `convolution_reverb` (`style: room|hall|plate|cathedral`, `ir_path`, `decay_sec`, `damping`, `mix`), `shimmer_reverb` (`decay_sec`, `shimmer`, `mix`), `delay` (`beats`|`delay_sec`, `feedback`, `mix`), `ping_pong_delay` (`beats`|`delay_ms`, `feedback`, `mix`, `damping_hz`)
+- **Space/Time:** `reverb` (`room_size`, `damping`, `wet`, `dry`, `width` in `0..1`), `convolution_reverb` (`style: room|hall|plate|cathedral`, `ir_path`, `decay_sec`, `damping`, `mix`), `shimmer_reverb` (`decay_sec`, `shimmer`, `mix`), `delay` (`beats`|`delay_sec`, `feedback`, `mix`), `ping_pong_delay` (`beats`|`delay_ms`, `feedback`, `mix`, `damping_hz`)
 - **Color/Mod/FX:** `amp_sim` (`drive`, `cabinet: twin|marshall|fuzz|bass_8x10|radio|lo_fi`, `mix`), `saturation` (`drive`, `mix`), `distortion` (`drive_db`), `bitcrush` (`bit_depth`), `chorus`/`phaser` (`rate_hz`, `depth`, `mix`), `tape_wobble` (`wow_depth`, `flutter_depth`, `wow_hz`, `flutter_hz`, `hiss`), `formant_filter` (`vowel: a|e|i|o|u`, `shift`, `mix`), `pitch_shift` (`semitones`), `stereo_width` (`width`), `gain` (`gain_db`), `tape_stop` (`triggers: [{beat, duration_beats}]`), `time_rewind` (`triggers: [{beat, duration_beats, scrub_beats, max_speed, clock_ticks}]`)
 - *Note:* `tape_stop` and `time_rewind` compute timing from base `bpm`; if using `tempo_map`, keep base `bpm` flat before those trigger beats.
 
 ## 5. Craft, Diagnostics & Mandatory Audition Loop
 
-Before rendering, confirm the arrangement fits the user's intent (authentic timbres for the genre, purposeful phrasing/variation rather than accidental stagnant loops, natural clip spacing when using vocals/samples, and dynamics suited to the piece).
+Pick the right `--profile` (`full_mix`, `acoustic`, or `sfx`) so diagnostics match the material. Run `sonix render ... --analyze --cache` and **always audition the output WAV via `read_file`**. Inspect `tracks` (for `dead_track`), `sections`, `source_files` (for `source_polarity_inverted`), and `warnings`:
 
-After `sonix render ... --analyze --cache`, **always audition the output WAV via `read_file`** and inspect `--analyze` metrics. Fix and re-render if audio listening or diagnostics reveal problems (unless an intentionally extreme aesthetic like harsh noise/lo-fi explicitly wants it):
-
-| Metric | Warning Threshold | Typical Fix |
+| Metric (`full_mix`) | Threshold | Typical Fix |
 |---|---|---|
 | `bass_60_250hz` | **> 48%** (muddy) | Highpass non-bass tracks (`150–220 Hz`), trim bass/pads `-2 to -4 dB` |
 | `low_mid_250_500hz` | **> 38%** (boxy) | `peak_eq` cut (`-2.5 to -4 dB` at `320–400 Hz`) on keys/guitars/pads |
-| `upper_mid_2_4khz + presence_4_6khz` | **< 2.0%** (muffled) | Open lowpasses, lift lead/hats/air `+1.5 to +3 dB`, carve competing mids |
+| `upper_mid_2_4khz + presence_4_6khz` | **< 2.0%** (muffled) | Open lowpasses, lift lead/hats/air `+1.5 to +3 dB`, carve competing mids (use `--profile acoustic` for warm solo/acoustic pieces) |
 | `crest_factor_db` | **< 4.5 dB** (squashed) | Lower `target_lufs` by `1.5–2 dB` or reduce compression/saturation |
-| `stereo_correlation` | **< 0.15** (phase risk) | Narrow `stereo_width` (`< 1.4`) or chorus depth; keep sub-bass mono |
-| `warnings` | Non-empty | Resolve each warning before delivering |
+| `stereo_correlation` | **< 0.15** (phase risk) | Narrow `stereo_width` (`< 1.4`) or chorus depth; keep sub-bass mono; check `source_files` polarity |
+| `warnings` | Non-empty | Resolve dead tracks, source polarity issues, or mix warnings before delivering |
