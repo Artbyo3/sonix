@@ -66,16 +66,16 @@ sonix analyze out.wav --profile full_mix
 sonix midi-import song.mid -o song.yaml
 ```
 
-## Architecture
+## Architecture (v0.10.0)
 
-- **Multi-Sampled SoundFont Engine (`sonix/engines/soundfont.py`)**: Native FluidSynth SF2/SF3 playback across acoustic, orchestral, rock, jazz, keyboard, and drum kits with automatic MIDI CC11 phrasing swells and vibrato.
-- **Multi-Engine Studio Synthesizer (`sonix/engines/synth.py`)**: PolyBLEP unison subtractive & wavetable, 4-operator FM/PM, Karplus-Strong physical modeling, modal resonators, and additive/formant engines with 34 presets, full CLI-discoverable parameter schema, and opt-in per-voice organic imperfection.
+- **Multi-Sampled SoundFont Engine (`sonix/engines/soundfont.py`)**: Native FluidSynth SF2/SF3 playback across acoustic, orchestral, rock, jazz, keyboard, and drum kits with smooth interpolated MIDI CC11 phrasing swells, delayed vibrato, and RPN pitch-bend glide.
+- **Multi-Engine Studio Synthesizer (`sonix/engines/synth.py`)**: PolyBLEP unison subtractive & 3-frame bandlimited wavetable with 24 dB/oct C++ zero-delay feedback LadderFilter, 4-operator FM/PM with feedback, fractional-delay Karplus-Strong physical modeling with body resonance, modal resonators, additive/formant synthesis, portamento glide, and opt-in per-voice organic imperfection.
 - **Persistent User Preset Registry (`sonix/presets_registry.py`)**: Save, list, and reuse custom layered or deeply parameterized `InstrumentSpec` presets from `~/.sonix/presets/`.
-- **Drum & Percussion Synthesizer (`sonix/engines/drums.py`)**: 15 drum voices across `modern`, `808`, `909`, `lofi`, `acoustic`, `cinematic`, and `breakbeat` kits with step-sequencer patterns, swing, micro-timing humanization, and per-hit variation.
+- **Drum & Percussion Engine (`sonix/engines/drums.py`)**: 15 drum voices across `modern`, `808`, `909`, `lofi`, `acoustic`, `cinematic`, and `breakbeat` kits with 4-zone multi-velocity acoustic drum sampling, bandlimited FM+PolyBLEP cymbals, step-sequencer patterns, swing, micro-timing humanization, and per-hit variation.
 - **Universal Audio Sampler & VST3 Host (`sonix/engines/sampler.py`)**: Load WAV/FLAC/MP3/OGG samples, probe onsets/phrases/BPM/key/polarity, pitch-shift, tempo-warp, slice, reverse, varispeed tape-rewind, synthesize granular clouds, or host `.vst3` plugins via Spotify `pedalboard`.
 - **Layered SFX Pipeline (`sonix/engines/sfx.py`)**: 23 built-in archetypes, 12 composable layer primitives (`pulse_train`, `sub_drop`, `modal_hit`, etc.), shared physical parameter curves, and batch organic variation generation.
-- **Fail-Fast Validation, DAW Mixer, C++ FX Rack & Mastering (`sonix/validation.py`, `sonix/fx/`, `sonix/daw/`)**: Pre-render validation for clip bounds and FX parameter ranges, 28 C++ `pedalboard` & custom FX units (`amp_sim`, `tape_wobble`, `shimmer_reverb`, `ott`, `tape_stop`, `time_rewind`, etc.), sidechain ducking, send/return buses, automation lanes, stem export, and ITU-R BS.1770-4 LUFS + True-Peak mastering.
-- **Agent "Ears" Diagnostics (`sonix/analysis/diagnostics.py`)**: Profile-aware (`full_mix`, `acoustic`, `sfx`) JSON telemetry with per-track RMS/LUFS & dead-track detection, per-section energy, source-file polarity preflight, 7-band spectral balance, stereo phase correlation, and actionable warnings.
+- **Fail-Fast Validation, DAW Mixer, C++ FX Rack & Mastering (`sonix/validation.py`, `sonix/fx/`, `sonix/daw/`)**: Pre-render validation for clip bounds and FX parameter ranges, 28 C++ `pedalboard` & custom FX units (2x-oversampled `amp_sim` with speaker cabinet IRs, 3-band RT60 `convolution_reverb` IRs, duration-preserving `shimmer_reverb`, `tape_wobble`, `ott`, `tape_stop`, `time_rewind`, etc.), sidechain ducking, send/return buses, `lowpass_hz`/`highpass_hz` automation, stem export, and ITU-R BS.1770-4 LUFS + C++ lookahead True-Peak limiting.
+- **Agent "Ears" Diagnostics (`sonix/analysis/diagnostics.py`)**: Profile-aware (`full_mix`, `acoustic`, `sfx`) JSON telemetry with per-track RMS/LUFS & dead-track detection, per-section energy, source-file polarity preflight, 7-band spectral balance (including `harsh_high_end` checks), stereo phase correlation, and actionable warnings.
 
 ## License
 

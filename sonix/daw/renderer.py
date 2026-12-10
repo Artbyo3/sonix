@@ -13,7 +13,7 @@ import soundfile as sf
 
 from ..schema import AudioClipSpec, InstrumentSpec, MusicProjectSpec, NoteEvent, PatternStepSpec, SequenceBlockSpec, TrackSpec, SfxAssetSpec
 from ..theory import beat_to_sec, bpm_at_beat, humanize_timing_and_velocity, note_to_midi, parse_pitch_spec, parse_sequence_string
-from ..engines.synth import render_synth_note, _dynamic_lowpass
+from ..engines.synth import render_synth_note, _dynamic_lowpass, _dynamic_highpass
 from ..engines.drums import render_drum_hit
 from ..engines.sampler import load_audio_stereo, render_sampler_note, _pitch_shift_resample
 from ..engines.sfx import render_sfx_asset
@@ -65,6 +65,8 @@ def _apply_automation(audio: np.ndarray, sr: int, bpm: float, track: TrackSpec) 
             cur[1] *= r_g
         elif lane.param == "lowpass_hz":
             cur = _dynamic_lowpass(cur, sr, curve.astype(np.float32), resonance=0.18, drive=1.0)
+        elif lane.param == "highpass_hz":
+            cur = _dynamic_highpass(cur, sr, curve.astype(np.float32), resonance=0.08, drive=1.0)
 
     return cur
 
@@ -482,7 +484,8 @@ def _render_track_dry(
                     end = min(total_samples, pos + clip.shape[1])
                     buf[:, pos:end] += clip[:, :end - pos]
 
-    for ev in track.notes:
+    prev_synth_midi: Optional[int] = None
+    for ev in sorted(track.notes, key=lambda e: e.beat):
         cur_bpm = bpm_at_beat(ev.beat, bpm, tempo_map)
         start_s_raw = beat_to_sec(ev.beat, bpm, tempo_map)
         end_s_raw = beat_to_sec(ev.beat + ev.duration, bpm, tempo_map)
@@ -566,7 +569,15 @@ def _render_track_dry(
                     clip = render_sampler_note(sample_path, midi_note, inst.root_note, sub_dur, vel, sr, note_params, rng)
                 else:
                     note_params["_bpm"] = cur_bpm
+                    if (
+                        len(pitches) == 1
+                        and prev_synth_midi is not None
+                        and float(note_params.get("glide_ms", 0.0)) > 0.5
+                    ):
+                        note_params["glide_from_midi"] = prev_synth_midi
                     clip = render_synth_note(midi_note, sub_dur, vel, sr, preset=inst.preset, params=note_params, rng=rng)
+                    if len(pitches) == 1:
+                        prev_synth_midi = int(midi_note)
 
                 pos = int((start_s + st_i * sub_dur + strum_offset_s) * sr)
                 if pos < total_samples:
@@ -579,7 +590,7 @@ def _render_track_dry(
 def _track_cache_key(tr: TrackSpec, total_samples: int, sr: int, bpm: float, seed: int) -> str:
     """Compute a deterministic content hash for a single track (including referenced audio files)."""
     payload = {
-        "v": "0.4.0",
+        "v": "0.10.0",
         "track": tr.model_dump(mode="json", exclude={"volume_db", "pan", "mute", "solo", "sends", "sidechain"}),
         "total_samples": total_samples,
         "sr": sr,

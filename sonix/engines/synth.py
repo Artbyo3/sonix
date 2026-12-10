@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 import numpy as np
+import pedalboard as pb
 from scipy import signal
 
 from ..theory import midi_to_freq
@@ -68,24 +69,79 @@ def _polyblep(phase: np.ndarray, dt: float | np.ndarray) -> np.ndarray:
     return blep
 
 
-def _wavetable_osc(phase: np.ndarray, morph: np.ndarray, style: str = "neuro") -> np.ndarray:
-    """Fast vectorized morphing wavetable oscillator (harmonic bank crossfade)."""
+_WAVETABLE_FRAMES: Dict[str, Tuple[Tuple[Tuple[int, float], ...], ...]] = {
+    "vocal": (
+        ((1, 1.0), (2, 0.35), (3, 0.18)),
+        ((1, 1.0), (2, 0.42), (3, 0.45), (5, 0.28), (7, 0.14)),
+        ((1, 1.0), (3, 0.38), (4, 0.50), (6, 0.32), (7, 0.45), (9, 0.28), (11, 0.12)),
+    ),
+    "metallic": (
+        ((1, 1.0), (2, 0.45), (3, 0.20)),
+        ((1, 1.0), (2, 0.50), (4, 0.36), (6, 0.38), (9, 0.22)),
+        ((1, 1.0), (3, 0.55), (5, 0.32), (6, 0.42), (8, 0.28), (11, 0.35), (13, 0.18)),
+    ),
+    "glass": (
+        ((1, 1.0), (2, 0.22)),
+        ((1, 1.0), (2, 0.32), (3, 0.26), (5, 0.34)),
+        ((1, 1.0), (2, 0.28), (5, 0.42), (7, 0.24), (8, 0.36), (11, 0.16)),
+    ),
+    "neuro": (
+        ((1, 1.0), (2, 0.55), (3, 0.36), (4, 0.25), (5, 0.18), (6, 0.12)),
+        ((1, 1.0), (2, 0.62), (3, 0.48), (5, 0.45), (7, 0.32), (9, 0.22), (11, 0.14)),
+        ((1, 1.0), (2, 0.72), (4, 0.58), (5, 0.52), (7, 0.42), (8, 0.35), (10, 0.26), (12, 0.18)),
+    ),
+}
+
+
+def _eval_wavetable_frame(
+    two_pi_p: np.ndarray,
+    partials: Tuple[Tuple[int, float], ...],
+    freq: float,
+    sr: int,
+) -> np.ndarray:
+    """Evaluate a bandlimited harmonic frame below Nyquist."""
+    nyq_limit = sr * 0.42
+    acc = np.zeros_like(two_pi_p, dtype=np.float32)
+    weight_sum = 0.0
+    for h_num, amp in partials:
+        h_freq = freq * float(h_num)
+        if h_freq >= nyq_limit:
+            continue
+        taper = 1.0
+        if h_freq > nyq_limit * 0.8:
+            taper = max(0.0, (nyq_limit - h_freq) / (nyq_limit * 0.2))
+        w = float(amp) * taper
+        if w > 1e-4:
+            acc += np.float32(w) * np.sin(np.float32(float(h_num)) * two_pi_p)
+            weight_sum += w
+    if weight_sum > 1e-6:
+        acc /= np.float32(max(1.0, weight_sum * 0.65))
+    return acc
+
+
+def _wavetable_osc(
+    phase: np.ndarray,
+    morph: np.ndarray,
+    style: str = "neuro",
+    freq: float = 440.0,
+    sr: int = 48000,
+) -> np.ndarray:
+    """Fast vectorized bandlimited 3-frame morphing wavetable oscillator."""
     two_pi_p = np.float32(2.0 * np.pi) * phase
     m = np.clip(morph, np.float32(0.0), np.float32(1.0))
-    s = style.lower()
-    if s == "vocal":
-        a = np.sin(two_pi_p) + np.float32(0.45) * np.sin(np.float32(3.0) * two_pi_p) + np.float32(0.25) * np.sin(np.float32(5.0) * two_pi_p)
-        b = np.sin(two_pi_p) + np.float32(0.5) * np.sin(np.float32(4.0) * two_pi_p) + np.float32(0.45) * np.sin(np.float32(7.0) * two_pi_p) + np.float32(0.3) * np.sin(np.float32(9.0) * two_pi_p)
-    elif s == "metallic":
-        a = np.sin(two_pi_p) + np.float32(0.5) * np.sin(np.float32(2.0) * two_pi_p)
-        b = np.sin(two_pi_p) + np.float32(0.55) * np.sin(np.float32(3.0) * two_pi_p) + np.float32(0.4) * np.sin(np.float32(6.0) * two_pi_p) + np.float32(0.35) * np.sin(np.float32(11.0) * two_pi_p)
-    elif s == "glass":
-        a = np.sin(two_pi_p) + np.float32(0.3) * np.sin(np.float32(2.0) * two_pi_p)
-        b = np.sin(two_pi_p) + np.float32(0.4) * np.sin(np.float32(5.0) * two_pi_p) + np.float32(0.35) * np.sin(np.float32(8.0) * two_pi_p)
-    else:
-        a = np.float32(2.0) * phase - np.float32(1.0)
-        b = np.tanh(np.float32(2.6) * (np.sin(two_pi_p) + np.float32(0.55) * np.sin(np.float32(2.0) * two_pi_p) + np.float32(0.45) * np.sin(np.float32(5.0) * two_pi_p)))
-    out = (np.float32(1.0) - m) * a + m * b
+    frames = _WAVETABLE_FRAMES.get(style.lower(), _WAVETABLE_FRAMES["neuro"])
+    f0 = _eval_wavetable_frame(two_pi_p, frames[0], freq, sr)
+    f1 = _eval_wavetable_frame(two_pi_p, frames[1], freq, sr)
+    f2 = _eval_wavetable_frame(two_pi_p, frames[2], freq, sr)
+    if style.lower() == "neuro":
+        f2 = np.tanh(np.float32(1.9) * f2).astype(np.float32)
+    u0 = np.clip(m * np.float32(2.0), np.float32(0.0), np.float32(1.0))
+    u1 = np.clip((m - np.float32(0.5)) * np.float32(2.0), np.float32(0.0), np.float32(1.0))
+    out = np.where(
+        m < np.float32(0.5),
+        (np.float32(1.0) - u0) * f0 + u0 * f1,
+        (np.float32(1.0) - u1) * f1 + u1 * f2,
+    )
     return (out * np.float32(0.55)).astype(np.float32)
 
 
@@ -123,59 +179,63 @@ def _oscillator(wave: str, phase: np.ndarray, dt: float | np.ndarray, pulse_widt
     return np.float32(0.7) * saw + np.float32(0.3) * np.sin(np.float32(2.0 * np.pi) * phase)
 
 
+def _apply_dynamic_ladder_filter(
+    stereo: np.ndarray,
+    sr: int,
+    cutoff_env: np.ndarray,
+    mode: pb.LadderFilter.Mode,
+    resonance: float = 0.2,
+    drive: float = 1.0,
+) -> np.ndarray:
+    """Apply stateful C++ Pedalboard LadderFilter with smooth 128-sample cutoff automation."""
+    n = stereo.shape[1]
+    if n == 0:
+        return stereo
+    cur = np.ascontiguousarray(stereo, dtype=np.float32)
+    nyq_cap = min(float(sr) * 0.45, 20000.0)
+    clipped = np.clip(np.asarray(cutoff_env, dtype=np.float32), 35.0, nyq_cap)
+    res = float(np.clip(resonance, 0.0, 0.92))
+    drv = float(np.clip(drive, 1.0, 5.0))
+    c_min = float(np.min(clipped))
+    c_max = float(np.max(clipped))
+    if abs(c_max - c_min) < 2.0:
+        flt = pb.LadderFilter(mode=mode, cutoff_hz=0.5 * (c_min + c_max), resonance=res, drive=drv)
+        return flt.process(cur, sr).astype(np.float32)
+
+    flt = pb.LadderFilter(mode=mode, cutoff_hz=float(clipped[0]), resonance=res, drive=drv)
+    out = np.empty_like(cur)
+    block = 128
+    for i in range(0, n, block):
+        end = min(i + block, n)
+        flt.cutoff_hz = float(np.mean(clipped[i:end]))
+        out[:, i:end] = flt.process(cur[:, i:end], sr, reset=False)
+    return out.astype(np.float32)
+
+
 def _dynamic_lowpass(
     stereo: np.ndarray,
     sr: int,
     cutoff_env: np.ndarray,
     resonance: float = 0.2,
     drive: float = 1.0,
+    slope: int = 24,
 ) -> np.ndarray:
-    """Fast resonant lowpass filter with vectorized static fast-path and smooth cutoff modulation."""
-    n = stereo.shape[1]
-    if drive > 1.01:
-        stereo = np.tanh(stereo * drive) / np.tanh(drive)
+    """Zero-delay feedback 12/24 dB/oct resonant ladder lowpass filter."""
+    mode = pb.LadderFilter.Mode.LPF12 if slope == 12 else pb.LadderFilter.Mode.LPF24
+    return _apply_dynamic_ladder_filter(stereo, sr, cutoff_env, mode, resonance=resonance, drive=drive)
 
-    nyq = sr * 0.49
-    q = 0.707 + np.clip(resonance, 0.0, 0.95) * 6.5
 
-    def _biquad_lp(fc_hz: float):
-        fc = float(np.clip(fc_hz, 35.0, nyq))
-        w0 = 2.0 * np.pi * fc / sr
-        cos_w0 = np.cos(w0)
-        alpha = np.sin(w0) / (2.0 * q)
-        b0 = (1.0 - cos_w0) * 0.5
-        b1 = 1.0 - cos_w0
-        b2 = (1.0 - cos_w0) * 0.5
-        a0 = 1.0 + alpha
-        a1 = -2.0 * cos_w0
-        a2 = 1.0 - alpha
-        return (
-            np.array([b0 / a0, b1 / a0, b2 / a0], dtype=np.float64),
-            np.array([1.0, a1 / a0, a2 / a0], dtype=np.float64),
-        )
-
-    c_min = float(np.min(cutoff_env))
-    c_max = float(np.max(cutoff_env))
-    if abs(c_max - c_min) < 2.0:
-        b, a = _biquad_lp(0.5 * (c_min + c_max))
-        l = signal.lfilter(b, a, stereo[0])
-        r = signal.lfilter(b, a, stereo[1])
-        return np.stack([l, r], axis=0).astype(np.float32)
-
-    out = np.zeros_like(stereo)
-    block = 1024
-    zi_l = None
-    zi_r = None
-    for i in range(0, n, block):
-        end = min(i + block, n)
-        b, a = _biquad_lp(float(np.mean(cutoff_env[i:end])))
-        if zi_l is None:
-            zi_l = signal.lfilter_zi(b, a) * stereo[0, i]
-            zi_r = signal.lfilter_zi(b, a) * stereo[1, i]
-        out[0, i:end], zi_l = signal.lfilter(b, a, stereo[0, i:end], zi=zi_l)
-        out[1, i:end], zi_r = signal.lfilter(b, a, stereo[1, i:end], zi=zi_r)
-
-    return out.astype(np.float32)
+def _dynamic_highpass(
+    stereo: np.ndarray,
+    sr: int,
+    cutoff_env: np.ndarray,
+    resonance: float = 0.08,
+    drive: float = 1.0,
+) -> np.ndarray:
+    """Zero-delay feedback 24 dB/oct resonant ladder highpass filter."""
+    return _apply_dynamic_ladder_filter(
+        stereo, sr, cutoff_env, pb.LadderFilter.Mode.HPF24, resonance=resonance, drive=drive
+    )
 
 
 def _synth_subtractive(
@@ -231,10 +291,23 @@ def _synth_subtractive(
         wt_morph_curve = None
 
     bend = float(p.get("pitch_bend_semitones", 0.0))
-    has_mod = (abs(bend) > 1e-4) or (vibrato_hz > 0 and vibrato_cents > 0) or (lfo_sig is not None and abs(lfo_pitch_cents) > 1e-3)
+    glide_ms = float(p.get("glide_ms", 0.0))
+    glide_from = p.get("glide_from_midi", None)
+    start_semi_offset = 0.0
+    glide_n = 0
+    if glide_from is not None and glide_ms > 0.5:
+        target_midi = 69.0 + 12.0 * float(np.log2(max(1e-6, freq) / 440.0))
+        start_semi_offset = float(glide_from) - target_midi
+        if abs(start_semi_offset) > 1e-4:
+            glide_n = max(1, min(n, int((glide_ms / 1000.0) * sr)))
+    has_glide = glide_n > 0
+    has_mod = has_glide or (abs(bend) > 1e-4) or (vibrato_hz > 0 and vibrato_cents > 0) or (lfo_sig is not None and abs(lfo_pitch_cents) > 1e-3)
 
     if has_mod:
         semi_curve = np.zeros(n, dtype=np.float32)
+        if has_glide:
+            u = np.linspace(0.0, 1.0, glide_n, dtype=np.float32)
+            semi_curve[:glide_n] += np.float32(start_semi_offset * 0.5) * (np.float32(1.0) + np.cos(np.float32(np.pi) * u))
         if abs(bend) > 1e-4:
             semi_curve += np.linspace(0.0, bend, n, dtype=np.float32)
         if vibrato_hz > 0 and vibrato_cents > 0:
@@ -269,7 +342,7 @@ def _synth_subtractive(
         phase = (base_phase * det_ratio + drift_ph + np.float32(rng.random())) % np.float32(1.0)
         dt_v = (base_dt * det_ratio) if has_mod else float(freq * float(det_ratio) / sr)
         if wave == "wavetable":
-            sig = _wavetable_osc(phase, wt_morph_curve, style=wt_style)
+            sig = _wavetable_osc(phase, wt_morph_curve, style=wt_style, freq=freq * float(det_ratio), sr=sr)
         else:
             sig = _oscillator(wave, phase, dt_v, pw)
 
@@ -311,6 +384,7 @@ def _synth_subtractive(
         cutoff_curve,
         resonance=float(p.get("resonance", 0.22)),
         drive=float(p.get("drive", 1.15)),
+        slope=int(p.get("filter_slope", 24)),
     )
 
     amp_env = env * (0.25 + 0.75 * vel)
@@ -342,6 +416,7 @@ def _synth_fm(
     mod1_ratio = float(p.get("mod1_ratio", 1.0))
     mod1_index = float(p.get("mod1_index", 2.2)) * (0.35 + 0.65 * vel)
     mod1_decay = float(p.get("mod1_decay", 0.45))
+    mod1_feedback = float(np.clip(p.get("mod1_feedback", 0.12), 0.0, 1.0))
 
     mod2_ratio = float(p.get("mod2_ratio", 14.0))
     mod2_index = float(p.get("mod2_index", 0.6)) * vel
@@ -354,13 +429,32 @@ def _synth_fm(
     m1_env = np.exp(-t / max(0.005, mod1_decay))
     m2_env = np.exp(-t / max(0.003, mod2_decay))
 
+    glide_ms = float(p.get("glide_ms", 0.0))
+    glide_from = p.get("glide_from_midi", None)
+    f_curve = None
+    if glide_from is not None and glide_ms > 0.5:
+        target_midi = 69.0 + 12.0 * float(np.log2(max(1e-6, freq) / 440.0))
+        start_semi_offset = float(glide_from) - target_midi
+        glide_n = max(1, min(n, int((glide_ms / 1000.0) * sr)))
+        if abs(start_semi_offset) > 1e-4:
+            semi_curve = np.zeros(n, dtype=np.float64)
+            u = np.linspace(0.0, 1.0, glide_n, dtype=np.float64)
+            semi_curve[:glide_n] = start_semi_offset * 0.5 * (1.0 + np.cos(np.pi * u))
+            f_curve = freq * (2.0 ** (semi_curve / 12.0))
+
     stereo = np.zeros((2, n), dtype=np.float32)
     for ch, df in enumerate((-detune_hz * 0.5, detune_hz * 0.5)):
-        fc = freq + df
-        m2 = mod2_index * m2_env * np.sin(2.0 * np.pi * fc * mod2_ratio * t)
-        m1 = mod1_index * m1_env * np.sin(2.0 * np.pi * fc * mod1_ratio * t + m2)
-        c1 = np.sin(2.0 * np.pi * fc * t + m1)
-        c2 = np.sin(2.0 * np.pi * fc * car2_ratio * t + 0.5 * m1)
+        if f_curve is not None:
+            ph_fc = 2.0 * np.pi * np.cumsum(f_curve + df) / sr
+        else:
+            ph_fc = 2.0 * np.pi * (freq + df) * t
+        ph_m1 = ph_fc * mod1_ratio
+        ph_m2 = ph_fc * mod2_ratio
+        m2 = mod2_index * m2_env * np.sin(ph_m2)
+        fb_term = mod1_feedback * np.sin(ph_m1) if mod1_feedback > 1e-4 else 0.0
+        m1 = mod1_index * m1_env * np.sin(ph_m1 + m2 + fb_term)
+        c1 = np.sin(ph_fc + m1)
+        c2 = np.sin(ph_fc * car2_ratio + 0.5 * m1)
         stereo[ch] = ((1.0 - car2_mix) * c1 + car2_mix * c2).astype(np.float32)
 
     trem_hz = float(p.get("tremolo_hz", 0.0))
@@ -373,7 +467,7 @@ def _synth_fm(
 
     if p.get("cutoff_hz", 18000.0) < 16000.0:
         cut = np.full(n, float(p["cutoff_hz"]), dtype=np.float32)
-        stereo = _dynamic_lowpass(stereo, sr, cut, resonance=0.1, drive=float(p.get("drive", 1.1)))
+        stereo = _dynamic_lowpass(stereo, sr, cut, resonance=0.1, drive=float(p.get("drive", 1.1)), slope=24)
 
     stereo *= (amp_env * (0.25 + 0.75 * vel))[None, :]
     return stereo
@@ -387,34 +481,53 @@ def _synth_physical_pluck(
     p: Dict[str, Any],
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """Extended Karplus-Strong physical modeling for acoustic guitar, harp, bass, kalimba."""
+    """Fractional-delay Karplus-Strong physical modeling with acoustic body resonance."""
     release = float(p.get("release", 0.8))
     n = max(1, int((dur_sec + release) * sr))
-    period = max(2, int(round(sr / max(20.0, freq))))
     damping = float(np.clip(p.get("damping", 0.996), 0.90, 0.9995))
     brightness = float(np.clip(p.get("brightness", 0.55), 0.05, 0.95))
     pick_pos = float(np.clip(p.get("pick_pos", 0.22), 0.05, 0.5))
 
-    exc = rng.normal(0.0, 1.0, size=period).astype(np.float64)
+    a_lp = 0.5 + 0.45 * (1.0 - brightness)
+    w0 = 2.0 * np.pi * max(20.0, freq) / float(sr)
+    lp_delay = -float(np.angle((1.0 - a_lp) / (1.0 - a_lp * np.exp(-1j * w0)))) / max(1e-9, w0)
+    exact_period = float(sr) / max(20.0, freq)
+    target_delay = max(2.0, exact_period - lp_delay)
+    delay_int = max(2, int(np.floor(target_delay)))
+    frac = float(target_delay - delay_int)
+    buf_len = delay_int + 2
+
+    exc = rng.normal(0.0, 1.0, size=buf_len).astype(np.float64)
     b_exc, a_exc = signal.butter(2, np.clip(0.15 + 0.75 * brightness * vel, 0.05, 0.95))
     exc = signal.lfilter(b_exc, a_exc, exc)
-    pick_delay = max(1, int(period * pick_pos))
+    pick_delay = max(1, int(delay_int * pick_pos))
     exc_comb = exc.copy()
-    if pick_delay < period:
+    if pick_delay < buf_len:
         exc_comb[pick_delay:] -= 0.7 * exc[:-pick_delay]
+    exc_comb -= np.mean(exc_comb)
 
     buf = exc_comb.copy()
     out = np.zeros(n, dtype=np.float64)
-    idx = 0
+    write_idx = 0
     prev = 0.0
-    a_lp = 0.5 + 0.45 * (1.0 - brightness)
+    one_m_a = 1.0 - a_lp
+    one_m_frac = 1.0 - frac
     for i in range(n):
-        sample = buf[idx]
-        out[i] = sample
-        filtered = (1.0 - a_lp) * sample + a_lp * prev
+        r0 = (write_idx - delay_int) % buf_len
+        r1 = (r0 - 1) % buf_len
+        delayed = one_m_frac * buf[r0] + frac * buf[r1]
+        out[i] = delayed
+        filtered = one_m_a * delayed + a_lp * prev
         prev = filtered
-        buf[idx] = filtered * damping
-        idx = (idx + 1) % period
+        buf[write_idx] = filtered * damping
+        write_idx = (write_idx + 1) % buf_len
+
+    b1, a1 = signal.iirpeak(min(sr * 0.45, 190.0), 3.5, fs=sr)
+    b2, a2 = signal.iirpeak(min(sr * 0.45, 440.0), 4.0, fs=sr)
+    body = 0.65 * signal.lfilter(b1, a1, out) + 0.35 * signal.lfilter(b2, a2, out)
+    out = 0.82 * out + 0.18 * body
+    b_dc, a_dc = signal.butter(1, np.clip(20.0 / (sr * 0.5), 0.0002, 0.4), btype="high")
+    out = signal.lfilter(b_dc, a_dc, out)
 
     hold_n = int(dur_sec * sr)
     if hold_n < n:
@@ -731,6 +844,7 @@ SYNTH_PARAM_SCHEMA: Dict[str, Dict[str, Dict[str, Any]]] = {
         "amp_jitter": {"type": "float", "range": [0.0, 0.5], "default": 0.0, "description": "Per-note random gain variation ratio"},
         "drift_cents": {"type": "float", "range": [0.0, 50.0], "default": 0.0, "description": "Slow intra-note pitch wander in cents"},
         "breath_noise": {"type": "float", "range": [0.0, 0.25], "default": 0.0, "description": "Envelope-following bandpass breath/friction partial noise"},
+        "glide_ms": {"type": "float", "range": [0.0, 2000.0], "default": 0.0, "description": "Portamento pitch glide duration in ms"},
     },
     "subtractive": {
         "wave": {"type": "str", "choices": ["saw", "square", "pulse", "triangle", "sine", "wavetable"], "default": "saw", "description": "Primary oscillator waveform"},
@@ -758,6 +872,7 @@ SYNTH_PARAM_SCHEMA: Dict[str, Dict[str, Dict[str, Any]]] = {
         "filter_release": {"type": "float", "range": [0.005, 10.0], "default": 0.35, "description": "Filter release (s)"},
         "resonance": {"type": "float", "range": [0.0, 0.95], "default": 0.22, "description": "Filter resonance"},
         "drive": {"type": "float", "range": [1.0, 5.0], "default": 1.15, "description": "Pre-filter tanh drive"},
+        "filter_slope": {"type": "int", "choices": [12, 24], "default": 24, "description": "Ladder lowpass slope in dB/oct"},
         "keytrack": {"type": "float", "range": [0.0, 1.0], "default": 0.35, "description": "Filter cutoff keyboard tracking"},
         "vibrato_hz": {"type": "float", "range": [0.0, 20.0], "default": 0.0, "description": "Delayed vibrato rate (Hz)"},
         "vibrato_cents": {"type": "float", "range": [0.0, 100.0], "default": 0.0, "description": "Vibrato depth in cents"},
@@ -776,6 +891,7 @@ SYNTH_PARAM_SCHEMA: Dict[str, Dict[str, Dict[str, Any]]] = {
         "mod1_ratio": {"type": "float", "range": [0.1, 32.0], "default": 1.0, "description": "Primary modulator frequency ratio"},
         "mod1_index": {"type": "float", "range": [0.0, 15.0], "default": 2.2, "description": "Primary FM modulation index"},
         "mod1_decay": {"type": "float", "range": [0.005, 10.0], "default": 0.45, "description": "Primary modulator envelope decay (s)"},
+        "mod1_feedback": {"type": "float", "range": [0.0, 1.0], "default": 0.12, "description": "Primary modulator self-feedback amount"},
         "mod2_ratio": {"type": "float", "range": [0.1, 32.0], "default": 14.0, "description": "Transient modulator frequency ratio"},
         "mod2_index": {"type": "float", "range": [0.0, 15.0], "default": 0.6, "description": "Transient FM modulation index"},
         "mod2_decay": {"type": "float", "range": [0.003, 10.0], "default": 0.06, "description": "Transient modulator decay (s)"},

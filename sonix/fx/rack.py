@@ -70,32 +70,66 @@ def _apply_ping_pong_delay(
 
 @lru_cache(maxsize=16)
 def _generate_procedural_ir(sr: int, style: str = "hall", decay_sec: float = 2.0, damping: float = 0.5) -> np.ndarray:
-    """Synthesize a realistic stereo studio impulse response (room, hall, plate, cathedral)."""
+    """Synthesize a 3-band frequency-dependent stereo studio impulse response."""
     rng = np.random.default_rng(1337)
+    st = style.lower().strip()
     n = max(int(0.2 * sr), int(decay_sec * sr))
-    t = np.arange(n, dtype=np.float64) / sr
-
     ir = np.zeros((2, n), dtype=np.float64)
-    er_times = [0.011, 0.019, 0.029, 0.041, 0.053, 0.071] if style != "room" else [0.006, 0.011, 0.018, 0.027]
+
+    pre_delay_s = {"room": 0.004, "plate": 0.006, "hall": 0.016, "cathedral": 0.028}.get(st, 0.014)
+    if st == "room":
+        er_times = [0.004, 0.008, 0.012, 0.017, 0.023, 0.029, 0.036, 0.044]
+    elif st == "plate":
+        er_times = [0.002, 0.005, 0.009, 0.014, 0.020, 0.027, 0.036, 0.046, 0.058]
+    elif st == "cathedral":
+        er_times = [0.018, 0.027, 0.039, 0.052, 0.068, 0.086, 0.106, 0.128, 0.152, 0.178]
+    else:
+        er_times = [0.011, 0.018, 0.026, 0.035, 0.046, 0.058, 0.071, 0.086, 0.103, 0.121]
+
+    pd_n = min(n - 1, max(0, int(pre_delay_s * sr)))
     for idx, et in enumerate(er_times):
-        pos = int(et * sr)
-        if pos < n:
-            amp = 0.65 * (0.78 ** idx)
-            ir[idx % 2, pos] += amp
-            ir[(idx + 1) % 2, min(n - 1, pos + int(0.002 * sr))] += amp * 0.6
+        pos = min(n - 1, pd_n + int(et * sr))
+        amp = 0.58 * (0.80 ** idx)
+        ir[idx % 2, pos] += amp
+        ir[(idx + 1) % 2, min(n - 1, pos + int(0.0018 * sr))] += amp * 0.62
 
-    tau = decay_sec / 6.0
-    env = (1.0 - np.exp(-t / 0.015)) * np.exp(-t / max(0.05, tau))
-    nl = rng.normal(0.0, 1.0, n)
-    nr = rng.normal(0.0, 1.0, n)
+    n_tail = max(1, n - pd_n)
+    t_tail = np.arange(n_tail, dtype=np.float64) / sr
+    tau = max(0.05, decay_sec / 6.0)
+    damp = float(np.clip(damping, 0.0, 1.0))
+    onset = 1.0 - np.exp(-t_tail / 0.018)
+    env_lo = onset * np.exp(-t_tail / (tau * 1.15))
+    env_mid = onset * np.exp(-t_tail / tau)
+    env_hi = onset * np.exp(-t_tail / max(0.03, tau * max(0.25, 0.75 - 0.5 * damp)))
 
-    cut = np.clip(9500.0 * (1.0 - 0.72 * damping), 1200.0, sr * 0.45)
-    b, a = signal.butter(2, cut / (sr * 0.5), btype="low")
-    nl = signal.lfilter(b, a, nl)
-    nr = signal.lfilter(b, a, nr)
+    nyq = sr * 0.5
+    lo_cut = min(nyq * 0.85, 500.0)
+    hi_cut = min(nyq * 0.92, 3500.0)
+    sos_lo = signal.butter(2, lo_cut / nyq, btype="low", output="sos")
+    sos_mid = signal.butter(2, [lo_cut / nyq, hi_cut / nyq], btype="band", output="sos")
+    sos_hi = signal.butter(2, hi_cut / nyq, btype="high", output="sos")
 
-    ir[0] += nl * env * 0.35
-    ir[1] += nr * env * 0.35
+    for ch in range(2):
+        noise = rng.normal(0.0, 1.0, n_tail)
+        tail = (
+            signal.sosfilt(sos_lo, noise) * env_lo * 0.34
+            + signal.sosfilt(sos_mid, noise) * env_mid * 0.42
+            + signal.sosfilt(sos_hi, noise) * env_hi * 0.28
+        )
+        ir[ch, pd_n:] += tail
+
+    g = 0.55
+    for delay_ms in (5.1, 11.7):
+        m = max(4, int(round(delay_ms * 0.001 * sr)))
+        b_ap = np.zeros(m + 1, dtype=np.float64)
+        b_ap[0] = -g
+        b_ap[-1] = 1.0
+        a_ap = np.zeros(m + 1, dtype=np.float64)
+        a_ap[0] = 1.0
+        a_ap[-1] = -g
+        ir[0] = signal.lfilter(b_ap, a_ap, ir[0])
+        ir[1] = signal.lfilter(b_ap, a_ap, ir[1])
+
     energy = np.sqrt(0.5 * (np.sum(ir[0] ** 2) + np.sum(ir[1] ** 2))) + 1e-9
     return (ir / energy * 0.75).astype(np.float32)
 
@@ -292,6 +326,81 @@ def _apply_time_rewind(
     return out
 
 
+@lru_cache(maxsize=16)
+def _generate_cabinet_ir(sr: int, cabinet: str) -> np.ndarray:
+    """Synthesize a stereo speaker-cabinet impulse response with cone resonance and rolloff."""
+    cab = cabinet.lower().strip()
+    n = max(128, int(0.018 * sr))
+    imp = np.zeros((2, n), dtype=np.float32)
+    imp[:, 0] = 1.0
+
+    refl_ms = {
+        "twin": 11.2,
+        "marshall": 9.4,
+        "fuzz": 10.5,
+        "bass_8x10": 13.5,
+        "radio": 7.5,
+        "lo_fi": 8.5,
+    }.get(cab, 10.5)
+    r_idx = min(n - 1, max(4, int(refl_ms * 0.001 * sr)))
+    imp[0, r_idx] -= 0.18
+    imp[1, min(n - 1, r_idx + 2)] -= 0.16
+
+    if cab == "marshall":
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=95.0),
+            pb.PeakFilter(cutoff_frequency_hz=125.0, gain_db=3.0, q=1.2),
+            pb.PeakFilter(cutoff_frequency_hz=1100.0, gain_db=4.0, q=1.1),
+            pb.PeakFilter(cutoff_frequency_hz=1850.0, gain_db=3.0, q=1.3),
+            pb.PeakFilter(cutoff_frequency_hz=2800.0, gain_db=-3.0, q=2.0),
+            pb.LowpassFilter(cutoff_frequency_hz=4800.0),
+            pb.LowpassFilter(cutoff_frequency_hz=4800.0),
+        ])
+    elif cab == "fuzz":
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=110.0),
+            pb.PeakFilter(cutoff_frequency_hz=160.0, gain_db=3.5, q=1.1),
+            pb.PeakFilter(cutoff_frequency_hz=850.0, gain_db=4.8, q=0.95),
+            pb.PeakFilter(cutoff_frequency_hz=2400.0, gain_db=-4.0, q=1.8),
+            pb.LowpassFilter(cutoff_frequency_hz=3900.0),
+            pb.LowpassFilter(cutoff_frequency_hz=3900.0),
+        ])
+    elif cab == "bass_8x10":
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=42.0),
+            pb.PeakFilter(cutoff_frequency_hz=140.0, gain_db=3.5, q=0.9),
+            pb.PeakFilter(cutoff_frequency_hz=750.0, gain_db=2.5, q=1.2),
+            pb.PeakFilter(cutoff_frequency_hz=2200.0, gain_db=-4.5, q=1.6),
+            pb.LowpassFilter(cutoff_frequency_hz=2500.0),
+            pb.LowpassFilter(cutoff_frequency_hz=2500.0),
+        ])
+    elif cab in ("radio", "lo_fi"):
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=420.0),
+            pb.PeakFilter(cutoff_frequency_hz=1550.0, gain_db=4.5, q=1.2),
+            pb.PeakFilter(cutoff_frequency_hz=2900.0, gain_db=-3.5, q=1.5),
+            pb.LowpassFilter(cutoff_frequency_hz=2600.0),
+            pb.LowpassFilter(cutoff_frequency_hz=2600.0),
+        ])
+    else:
+        board = pb.Pedalboard([
+            pb.HighpassFilter(cutoff_frequency_hz=85.0),
+            pb.PeakFilter(cutoff_frequency_hz=135.0, gain_db=2.5, q=1.1),
+            pb.PeakFilter(cutoff_frequency_hz=420.0, gain_db=-2.5, q=1.0),
+            pb.PeakFilter(cutoff_frequency_hz=2350.0, gain_db=-3.5, q=1.8),
+            pb.PeakFilter(cutoff_frequency_hz=3600.0, gain_db=2.5, q=1.2),
+            pb.LowpassFilter(cutoff_frequency_hz=5600.0),
+            pb.LowpassFilter(cutoff_frequency_hz=5600.0),
+        ])
+
+    ir = board(imp, sr).astype(np.float32)
+    fade_len = max(8, n // 5)
+    win = np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
+    ir[:, -fade_len:] *= win[None, :]
+    energy = float(np.sqrt(0.5 * (np.sum(ir[0] ** 2) + np.sum(ir[1] ** 2)))) + 1e-9
+    return (ir / energy).astype(np.float32)
+
+
 def _apply_amp_sim(
     audio: np.ndarray,
     sr: int,
@@ -299,50 +408,27 @@ def _apply_amp_sim(
     cabinet: str = "twin",
     mix: float = 1.0,
 ) -> np.ndarray:
-    """Tube amp overdrive + speaker cabinet tone shaping (twin, marshall, fuzz, bass_8x10, radio, lo_fi)."""
+    """2x-oversampled tube amp overdrive + convolved speaker cabinet IR."""
+    n = audio.shape[1]
+    if n < 8:
+        return audio
+    up = signal.resample_poly(audio.astype(np.float32), 2, 1, axis=1)
     g = 1.0 + max(0.0, float(drive)) * 12.0
-    x = audio * g
-    wet = np.where(x >= 0.0, np.tanh(x), np.tanh(x * 0.85) / 0.85).astype(np.float32)
-    wet /= max(1.0, float(np.tanh(g)) * 1.1)
+    x = up * g
+    wet_up = np.where(x >= 0.0, np.tanh(x), np.tanh(x * 0.85) / 0.85).astype(np.float32)
+    wet_up /= max(1.0, float(np.tanh(g)) * 1.1)
 
     cab = cabinet.lower().strip()
-    if cab == "marshall":
-        board = pb.Pedalboard([
-            pb.HighpassFilter(cutoff_frequency_hz=95.0),
-            pb.PeakFilter(cutoff_frequency_hz=1100.0, gain_db=4.0, q=1.1),
-            pb.PeakFilter(cutoff_frequency_hz=2800.0, gain_db=3.5, q=1.4),
-            pb.LowpassFilter(cutoff_frequency_hz=4800.0),
-        ])
-    elif cab == "fuzz":
-        wet = np.clip(wet * 2.2, -0.85, 0.85).astype(np.float32)
-        board = pb.Pedalboard([
-            pb.HighpassFilter(cutoff_frequency_hz=110.0),
-            pb.PeakFilter(cutoff_frequency_hz=850.0, gain_db=5.0, q=0.9),
-            pb.LowpassFilter(cutoff_frequency_hz=3900.0),
-        ])
-    elif cab == "bass_8x10":
-        board = pb.Pedalboard([
-            pb.HighpassFilter(cutoff_frequency_hz=42.0),
-            pb.PeakFilter(cutoff_frequency_hz=180.0, gain_db=3.0, q=0.9),
-            pb.PeakFilter(cutoff_frequency_hz=750.0, gain_db=2.5, q=1.2),
-            pb.LowpassFilter(cutoff_frequency_hz=2400.0),
-        ])
-    elif cab in ("radio", "lo_fi"):
-        board = pb.Pedalboard([
-            pb.HighpassFilter(cutoff_frequency_hz=420.0),
-            pb.PeakFilter(cutoff_frequency_hz=1600.0, gain_db=4.5, q=1.2),
-            pb.LowpassFilter(cutoff_frequency_hz=2600.0),
-        ])
-    else:
-        board = pb.Pedalboard([
-            pb.HighpassFilter(cutoff_frequency_hz=85.0),
-            pb.PeakFilter(cutoff_frequency_hz=420.0, gain_db=-2.0, q=1.0),
-            pb.PeakFilter(cutoff_frequency_hz=2400.0, gain_db=3.0, q=1.1),
-            pb.LowpassFilter(cutoff_frequency_hz=5800.0),
-        ])
-    wet = board(wet, sr)
+    if cab == "fuzz":
+        wet_up = np.clip(wet_up * 2.2, -0.85, 0.85).astype(np.float32)
+
+    wet = signal.resample_poly(wet_up, 1, 2, axis=1)[:, :n].astype(np.float32)
+    cab_ir = _generate_cabinet_ir(sr, cab)
+    wet_l = signal.fftconvolve(wet[0], cab_ir[0], mode="full")[:n]
+    wet_r = signal.fftconvolve(wet[1], cab_ir[1], mode="full")[:n]
+    cab_wet = np.stack([wet_l, wet_r], axis=0).astype(np.float32)
     m = float(np.clip(mix, 0.0, 1.0))
-    return ((1.0 - m) * audio + m * wet).astype(np.float32)
+    return ((1.0 - m) * audio + m * cab_wet).astype(np.float32)
 
 
 def _apply_tape_wobble(
@@ -417,17 +503,19 @@ def _apply_shimmer_reverb(
     shimmer: float = 0.45,
     mix: float = 0.35,
 ) -> np.ndarray:
-    """Ethereal octave-up (+12 semitones) shimmer reverb for ambient, shoegaze, and cinematic tails."""
+    """Duration-preserving octave-up (+12 semitones) shimmer reverb via C++ PitchShift."""
     n = audio.shape[1]
+    if n < 16:
+        return audio
     base_rev = _apply_convolution_reverb(audio, sr, style="hall", decay_sec=decay_sec, damping=0.42, mix=1.0)
-    half_n = max(16, n // 2)
-    up_l = np.interp(np.linspace(0, n - 1, half_n), np.arange(n), base_rev[0]).astype(np.float32)
-    up_r = np.interp(np.linspace(0, n - 1, half_n), np.arange(n), base_rev[1]).astype(np.float32)
-    up = np.zeros_like(base_rev)
-    up[0, :half_n] = up_l
-    up[1, :half_n] = up_r
-    up = pb.Pedalboard([pb.HighpassFilter(cutoff_frequency_hz=600.0), pb.LowpassFilter(cutoff_frequency_hz=9000.0)])(up, sr)
-    up_wet = _apply_convolution_reverb(up, sr, style="plate", decay_sec=decay_sec * 0.8, damping=0.35, mix=1.0)
+    shifted = pb.Pedalboard([
+        pb.PitchShift(semitones=12.0),
+        pb.HighpassFilter(cutoff_frequency_hz=550.0),
+        pb.LowpassFilter(cutoff_frequency_hz=9500.0),
+    ])(np.ascontiguousarray(base_rev, dtype=np.float32), sr)
+    up_wet = _apply_convolution_reverb(
+        shifted[:, :n], sr, style="plate", decay_sec=max(0.2, decay_sec * 0.75), damping=0.38, mix=1.0
+    )
     sh = float(np.clip(shimmer, 0.0, 1.0))
     wet = (1.0 - sh * 0.4) * base_rev + sh * 0.7 * up_wet
     m = float(np.clip(mix, 0.0, 1.0))

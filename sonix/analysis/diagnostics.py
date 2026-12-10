@@ -24,6 +24,7 @@ DIAGNOSTIC_PROFILES: Dict[str, Dict[str, Any]] = {
         "bass_max": 48.0,
         "low_mid_max": 38.0,
         "upper_mid_max": 28.0,
+        "brilliance_max": 35.0,
         "presence_min": 2.0,
         "crest_min": 4.5,
         "lufs_min": -28.0,
@@ -33,6 +34,7 @@ DIAGNOSTIC_PROFILES: Dict[str, Dict[str, Any]] = {
         "bass_max": 58.0,
         "low_mid_max": 46.0,
         "upper_mid_max": 32.0,
+        "brilliance_max": 35.0,
         "presence_min": 0.4,
         "crest_min": 5.5,
         "lufs_min": -32.0,
@@ -42,6 +44,7 @@ DIAGNOSTIC_PROFILES: Dict[str, Dict[str, Any]] = {
         "bass_max": 99.0,
         "low_mid_max": 99.0,
         "upper_mid_max": 99.0,
+        "brilliance_max": 99.0,
         "presence_min": 0.0,
         "crest_min": 2.0,
         "lufs_min": -45.0,
@@ -149,6 +152,11 @@ def analyze_audio(
         warnings.append("muddy_low_mids: Heavy energy in 250-500 Hz; consider a -2 to -4 dB peak_eq cut.")
     if bands_pct["upper_mid_2_4khz"] > float(cfg["upper_mid_max"]):
         warnings.append("harsh_upper_mids: Strong 2-4 kHz energy; consider taming harshness with EQ or lowpass.")
+    if bands_pct["brilliance_6_20khz"] > float(cfg["brilliance_max"]):
+        warnings.append(
+            f"harsh_high_end: Heavy energy above 6 kHz ({bands_pct['brilliance_6_20khz']}%); "
+            "tame hi-hat/cymbal brightness or apply a gentle high-shelf/lowpass."
+        )
     presence_total = round(bands_pct["upper_mid_2_4khz"] + bands_pct["presence_4_6khz"], 2)
     if presence_total < float(cfg["presence_min"]) and peak > 0.1:
         warnings.append(

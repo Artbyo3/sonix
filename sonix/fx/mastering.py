@@ -36,8 +36,8 @@ def _apply_auto_balance(audio: np.ndarray, sr: int) -> np.ndarray:
             cut_db = -min(4.5, (low_mid_pct - 30.0) * 0.25)
             filters.append(pb.PeakFilter(cutoff_frequency_hz=340.0, gain_db=cut_db, q=1.0))
         if pres_pct < 2.8:
-            boost_db = min(4.5, (3.4 - pres_pct) * 1.15)
-            filters.append(pb.HighShelfFilter(cutoff_frequency_hz=2600.0, gain_db=boost_db))
+            boost_db = min(2.5, (3.0 - pres_pct) * 0.85)
+            filters.append(pb.HighShelfFilter(cutoff_frequency_hz=3200.0, gain_db=boost_db))
         elif upper_mid_pct > 25.0:
             cut_db = -min(4.0, (upper_mid_pct - 23.0) * 0.25)
             filters.append(pb.PeakFilter(cutoff_frequency_hz=3000.0, gain_db=cut_db, q=1.1))
@@ -96,9 +96,17 @@ def master_audio(
         cur *= gain
 
     ceiling = float(10.0 ** (true_peak_db / 20.0))
+    if float(np.max(np.abs(cur))) > ceiling:
+        cur = pb.Pedalboard([pb.Limiter(threshold_db=float(true_peak_db), release_ms=75.0)])(
+            np.ascontiguousarray(cur, dtype=np.float32), sr
+        )
+        if cur.shape[1] >= int(0.45 * sr):
+            post_lufs = meter.integrated_loudness(cur.T.astype(np.float64))
+            if np.isfinite(post_lufs) and post_lufs > target_lufs + 0.1:
+                cur *= float(10.0 ** ((target_lufs - post_lufs) / 20.0))
     peak = float(np.max(np.abs(cur)))
     if peak > ceiling:
-        knee = ceiling * 0.85
+        knee = ceiling * 0.92
         over = np.maximum(0.0, np.abs(cur) - knee)
         headroom = max(1e-6, ceiling - knee)
         limited_mag = np.where(

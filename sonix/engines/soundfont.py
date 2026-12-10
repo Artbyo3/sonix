@@ -333,7 +333,16 @@ def render_soundfont_track(
                 )
                 _add_note(start_s, step_beats * sec_per_beat * 0.9, gm_note, vel)
 
-    for ev in track.notes:
+    sorted_notes = sorted(track.notes, key=lambda e: e.beat)
+    has_glide = (not is_drum) and any(
+        float((ev.params or {}).get("glide_ms", 0.0)) > 0.5 for ev in sorted_notes
+    )
+    if has_glide:
+        for cc_num, cc_val in ((101, 0), (100, 0), (6, 12), (38, 0), (101, 127), (100, 127)):
+            events.append((0, 0, mido.Message("control_change", channel=channel, control=cc_num, value=cc_val, time=0)))
+
+    prev_melodic_midi: Optional[int] = None
+    for ev in sorted_notes:
         start_s, vel = humanize_timing_and_velocity(
             ev.beat * sec_per_beat,
             ev.velocity,
@@ -355,6 +364,26 @@ def render_soundfont_track(
 
         stutter_n = max(1, int(getattr(ev, "stutter", 1)))
         sub_dur = dur_s / stutter_n
+        glide_ms = float((ev.params or {}).get("glide_ms", 0.0))
+        if (not is_drum) and len(pitches) == 1:
+            cur_midi = int(pitches[0])
+            if glide_ms > 0.5 and prev_melodic_midi is not None and prev_melodic_midi != cur_midi:
+                s_tick = max(0, int(round((start_s / sec_per_beat) * tpb)))
+                dur_ticks = max(12, int(round((dur_s / sec_per_beat) * tpb)))
+                glide_ticks = min(dur_ticks, max(12, int(round(((glide_ms / 1000.0) / sec_per_beat) * tpb))))
+                semi_diff = float(np.clip(prev_melodic_midi - cur_midi, -12.0, 12.0))
+                n_steps = 10
+                last_pw = None
+                for k in range(n_steps + 1):
+                    u = k / float(n_steps)
+                    semi_now = semi_diff * 0.5 * (1.0 + float(np.cos(np.pi * u)))
+                    pw = int(np.clip(round((semi_now / 12.0) * 8192.0), -8192, 8191))
+                    if pw != last_pw:
+                        tick_k = s_tick + int(round(u * glide_ticks))
+                        events.append((tick_k, 0, mido.Message("pitchwheel", channel=channel, pitch=pw, time=0)))
+                        last_pw = pw
+            prev_melodic_midi = cur_midi
+
         for st_i in range(stutter_n):
             for ni, midi_note in enumerate(pitches):
                 strum_s = (ni * ev.strum_ms) / 1000.0
@@ -387,17 +416,38 @@ def render_soundfont_track(
     if not is_drum and getattr(track, "auto_expression", False):
         has_expr = any(l.param == "expression" for l in track.automation)
         has_mod = any(l.param == "modulation" for l in track.automation)
-        for ev in track.notes:
+        seen_expr_ticks = set()
+        seen_mod_ticks = set()
+        for ev in sorted_notes:
             s_tick = max(0, int(round(ev.beat * tpb)))
             dur_ticks = max(24, int(round(ev.duration * tpb)))
-            if not has_expr and ev.duration >= 0.75:
-                events.append((s_tick, 0, mido.Message("control_change", channel=channel, control=11, value=92, time=0)))
-                events.append((s_tick + int(dur_ticks * 0.45), 0, mido.Message("control_change", channel=channel, control=11, value=120, time=0)))
-                events.append((s_tick + int(dur_ticks * 0.88), 0, mido.Message("control_change", channel=channel, control=11, value=86, time=0)))
-            if not has_mod and ev.duration >= 1.0:
-                events.append((s_tick, 0, mido.Message("control_change", channel=channel, control=1, value=0, time=0)))
-                events.append((s_tick + int(dur_ticks * 0.35), 0, mido.Message("control_change", channel=channel, control=1, value=38, time=0)))
-                events.append((s_tick + int(dur_ticks * 0.72), 0, mido.Message("control_change", channel=channel, control=1, value=58, time=0)))
+            if not has_expr and ev.duration >= 0.75 and s_tick not in seen_expr_ticks:
+                seen_expr_ticks.add(s_tick)
+                n_expr = 14
+                last_c11 = -1
+                for k in range(n_expr + 1):
+                    u = k / float(n_expr)
+                    if u <= 0.45:
+                        v11 = 80.0 + 38.0 * 0.5 * (1.0 - float(np.cos(np.pi * (u / 0.45))))
+                    else:
+                        v11 = 118.0 - 34.0 * 0.5 * (1.0 - float(np.cos(np.pi * ((u - 0.45) / 0.55))))
+                    val = int(np.clip(round(v11), 0, 127))
+                    if val != last_c11:
+                        events.append((s_tick + int(round(u * dur_ticks)), 0, mido.Message("control_change", channel=channel, control=11, value=val, time=0)))
+                        last_c11 = val
+            if not has_mod and ev.duration >= 1.0 and s_tick not in seen_mod_ticks:
+                seen_mod_ticks.add(s_tick)
+                n_mod = 12
+                mod_start = int(round(dur_ticks * 0.32))
+                mod_len = max(12, dur_ticks - mod_start)
+                last_c1 = -1
+                for k in range(n_mod + 1):
+                    u = k / float(n_mod)
+                    v1 = 52.0 * 0.5 * (1.0 - float(np.cos(np.pi * u)))
+                    val = int(np.clip(round(v1), 0, 127))
+                    if val != last_c1:
+                        events.append((s_tick + mod_start + int(round(u * mod_len)), 0, mido.Message("control_change", channel=channel, control=1, value=val, time=0)))
+                        last_c1 = val
                 events.append((s_tick + dur_ticks, 0, mido.Message("control_change", channel=channel, control=1, value=0, time=0)))
 
     if tempo_map:

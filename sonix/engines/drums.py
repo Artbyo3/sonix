@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 import numpy as np
 from scipy import signal
 
 from ..theory import midi_to_freq
+from .synth import _polyblep
 
 DRUM_VOICES = [
     "kick", "808", "snare", "clap", "hihat_closed", "hihat_open",
@@ -31,23 +32,38 @@ def _lp(x: np.ndarray, sr: int, cutoff: float, order: int = 2) -> np.ndarray:
     return signal.lfilter(b, a, x).astype(np.float32)
 
 
-def _metallic_cluster(t: np.ndarray, base_hz: float = 320.0) -> np.ndarray:
-    """TR-808 style 6-oscillator inharmonic metallic square cluster."""
+def _metallic_cluster(t: np.ndarray, base_hz: float = 320.0, sr: int = 48000) -> np.ndarray:
+    """Bandlimited 6-oscillator inharmonic FM + PolyBLEP metallic cymbal cluster."""
     ratios = [1.0, 1.4471, 1.6170, 1.9265, 2.5028, 2.6637]
     sig = np.zeros_like(t, dtype=np.float32)
-    for r in ratios:
-        sig += np.sign(np.sin(2.0 * np.pi * base_hz * r * t)).astype(np.float32)
-    return sig / len(ratios)
+    nyq_cap = sr * 0.44
+    phase_base = (t * base_hz) % 1.0
+    for idx, r in enumerate(ratios):
+        f = base_hz * r
+        if f >= nyq_cap:
+            continue
+        mod_r = ratios[(idx + 1) % len(ratios)]
+        mod = 0.65 * np.sin(2.0 * np.pi * base_hz * mod_r * t)
+        fm_tone = np.sin(2.0 * np.pi * f * t + mod).astype(np.float32)
+        ph = (phase_base * r) % 1.0
+        dt = float(f / sr)
+        raw_sq = np.where(ph < 0.5, 1.0, -1.0).astype(np.float32)
+        p2 = (ph + 0.5) % 1.0
+        blep_sq = raw_sq + _polyblep(ph.astype(np.float32), dt) - _polyblep(p2.astype(np.float32), dt)
+        sig += (0.65 * fm_tone + 0.35 * blep_sq).astype(np.float32)
+    return sig / float(len(ratios))
 
 
 _ACOUSTIC_HIT_CACHE: Dict[tuple, np.ndarray] = {}
+_ACOUSTIC_REF_PEAK: Dict[tuple, float] = {}
+_VELOCITY_ZONES: Tuple[float, ...] = (0.30, 0.55, 0.80, 1.00)
 
 
-def _render_soundfont_drum_oneshot(voice: str, sr: int, kit: str) -> np.ndarray | None:
-    """Render and cache a real multi-sampled acoustic drum hit via FluidSynth (if installed)."""
-    key = (voice, sr, kit)
-    if key in _ACOUSTIC_HIT_CACHE:
-        return _ACOUSTIC_HIT_CACHE[key].copy()
+def _quantize_velocity_zone(velocity: float) -> float:
+    return min(_VELOCITY_ZONES, key=lambda z: abs(z - velocity))
+
+
+def _render_raw_soundfont_hit(voice: str, sr: int, kit: str, zone_vel: float) -> np.ndarray | None:
     try:
         from .soundfont import find_fluidsynth, find_default_soundfont, render_soundfont_track
         from ..schema import InstrumentSpec, NoteEvent, TrackSpec
@@ -59,18 +75,52 @@ def _render_soundfont_drum_oneshot(voice: str, sr: int, kit: str) -> np.ndarray 
     tr = TrackSpec(
         name="_oneshot",
         instrument=InstrumentSpec(engine="soundfont", preset=sf_preset),
-        notes=[NoteEvent(beat=0.0, duration=1.5, pitch=voice, velocity=1.0)],
+        notes=[NoteEvent(beat=0.0, duration=1.5, pitch=voice, velocity=zone_vel)],
     )
     dur_s = 1.6 if voice in ("crash", "ride") else 0.75
     audio = render_soundfont_track(tr, int(dur_s * sr), sr, 120.0, np.random.default_rng(0))
-    peak = float(np.max(np.abs(audio)))
-    if peak < 1e-5:
+    if float(np.max(np.abs(audio))) < 1e-6:
         return None
-    audio = (audio / peak * 0.92).astype(np.float32)
+    return audio
+
+
+def _render_soundfont_drum_oneshot(
+    voice: str,
+    sr: int,
+    kit: str,
+    velocity: float = 1.0,
+) -> Tuple[np.ndarray, float] | None:
+    """Render and cache multi-velocity FluidSynth acoustic drum hits scaled to full-velocity reference."""
+    zone_vel = _quantize_velocity_zone(float(np.clip(velocity, 0.05, 1.0)))
+    key = (voice, sr, kit, zone_vel)
+    if key in _ACOUSTIC_HIT_CACHE:
+        return _ACOUSTIC_HIT_CACHE[key].copy(), zone_vel
+
+    ref_key = (voice, sr, kit)
+    if ref_key not in _ACOUSTIC_REF_PEAK:
+        full_audio = _render_raw_soundfont_hit(voice, sr, kit, 1.00)
+        if full_audio is None:
+            return None
+        ref_peak = float(np.max(np.abs(full_audio)))
+        if ref_peak < 1e-5:
+            return None
+        _ACOUSTIC_REF_PEAK[ref_key] = ref_peak
+        full_norm = (full_audio / ref_peak * 0.92).astype(np.float32)
+        if kit == "breakbeat":
+            full_norm = (np.tanh(full_norm * 1.8) / np.tanh(1.8)).astype(np.float32)
+        _ACOUSTIC_HIT_CACHE[(voice, sr, kit, 1.00)] = full_norm
+        if zone_vel == 1.00:
+            return full_norm.copy(), 1.00
+
+    ref_peak = _ACOUSTIC_REF_PEAK[ref_key]
+    raw_zone = _render_raw_soundfont_hit(voice, sr, kit, zone_vel)
+    if raw_zone is None:
+        return None
+    audio = (raw_zone / ref_peak * 0.92).astype(np.float32)
     if kit == "breakbeat":
         audio = (np.tanh(audio * 1.8) / np.tanh(1.8)).astype(np.float32)
     _ACOUSTIC_HIT_CACHE[key] = audio
-    return audio.copy()
+    return audio.copy(), zone_vel
 
 
 def render_drum_hit(
@@ -90,8 +140,9 @@ def render_drum_hit(
     vel = float(np.clip(velocity, 0.05, 1.0))
 
     if kit in ("breakbeat", "acoustic") and v not in ("808", "cinematic_boom"):
-        real_hit = _render_soundfont_drum_oneshot(v, sr, kit)
-        if real_hit is not None:
+        oneshot = _render_soundfont_drum_oneshot(v, sr, kit, velocity=vel)
+        if oneshot is not None:
+            real_hit, zone_vel = oneshot
             rr_rate = float(rng.uniform(0.985, 1.015))
             n_src = real_hit.shape[1]
             n_rr = max(16, int(round(n_src / rr_rate)))
@@ -100,7 +151,8 @@ def render_drum_hit(
                 np.interp(idx, np.arange(n_src), real_hit[0]),
                 np.interp(idx, np.arange(n_src), real_hit[1]),
             ], axis=0).astype(np.float32)
-            return (real_hit * vel).astype(np.float32)
+            gain_ratio = float(np.clip(vel / max(0.05, zone_vel), 0.1, 1.5))
+            return (real_hit * gain_ratio).astype(np.float32)
 
     mv = float(np.clip(p.get("micro_variation", 0.15), 0.0, 1.0))
     eff_vel = float(np.clip(vel * (1.0 + rng.uniform(-0.03, 0.03) * mv), 0.05, 1.0)) if mv > 0.0 else vel
@@ -198,27 +250,27 @@ def _synthesize_drum_hit(
         return np.stack([(nl * env * vel).astype(np.float32), (nr * env * vel).astype(np.float32)], axis=0)
 
     if v in ("hihat_closed", "hh", "ch"):
-        dur = float(p.get("decay", 0.065))
+        dur = float(p.get("decay", 0.068))
         n = int(dur * sr)
         t = np.arange(n, dtype=np.float64) / sr
-        metal = _hp(_metallic_cluster(t, 330.0), sr, 6200.0)
-        air_l = _hp(rng.normal(0, 1, n), sr, 7000.0)
-        air_r = _hp(rng.normal(0, 1, n), sr, 7000.0)
-        env = np.exp(-t / (dur * 0.28))
-        left = (0.55 * metal + 0.45 * air_l) * env * vel * 0.65
-        right = (0.55 * metal + 0.45 * air_r) * env * vel * 0.65
+        metal = _bp(_metallic_cluster(t, 330.0, sr=sr), sr, 6200.0, 14500.0)
+        air_l = _bp(rng.normal(0, 1, n), sr, 7200.0, 16000.0)
+        air_r = _bp(rng.normal(0, 1, n), sr, 7200.0, 16000.0)
+        env = np.minimum(1.0, t / 0.0012) * np.exp(-t / (dur * 0.28))
+        left = (0.58 * metal + 0.42 * air_l) * env * vel * 0.65
+        right = (0.58 * metal + 0.42 * air_r) * env * vel * 0.65
         return np.stack([left.astype(np.float32), right.astype(np.float32)], axis=0)
 
     if v in ("hihat_open", "oh"):
-        dur = float(p.get("decay", 0.38))
+        dur = float(p.get("decay", 0.40))
         n = int(dur * sr)
         t = np.arange(n, dtype=np.float64) / sr
-        metal = _hp(_metallic_cluster(t, 330.0), sr, 5800.0)
-        air_l = _hp(rng.normal(0, 1, n), sr, 6500.0)
-        air_r = _hp(rng.normal(0, 1, n), sr, 6500.0)
-        env = np.exp(-t / (dur * 0.36))
-        left = (0.55 * metal + 0.45 * air_l) * env * vel * 0.62
-        right = (0.55 * metal + 0.45 * air_r) * env * vel * 0.62
+        metal = _bp(_metallic_cluster(t, 330.0, sr=sr), sr, 5600.0, 14500.0)
+        air_l = _bp(rng.normal(0, 1, n), sr, 6400.0, 15500.0)
+        air_r = _bp(rng.normal(0, 1, n), sr, 6400.0, 15500.0)
+        env = np.minimum(1.0, t / 0.002) * np.exp(-t / (dur * 0.36))
+        left = (0.58 * metal + 0.42 * air_l) * env * vel * 0.62
+        right = (0.58 * metal + 0.42 * air_r) * env * vel * 0.62
         return np.stack([left.astype(np.float32), right.astype(np.float32)], axis=0)
 
     if v in ("tom_low", "tom_mid", "tom_high"):
@@ -258,12 +310,12 @@ def _synthesize_drum_hit(
         dur = float(p.get("decay", 1.8 if v == "crash" else 0.9))
         n = int(dur * sr)
         t = np.arange(n, dtype=np.float64) / sr
-        metal = _hp(_metallic_cluster(t, 385.0 if v == "crash" else 510.0), sr, 3800.0)
-        nl = _hp(rng.normal(0, 1, n), sr, 4200.0)
-        nr = _hp(rng.normal(0, 1, n), sr, 4200.0)
+        metal = _bp(_metallic_cluster(t, 385.0 if v == "crash" else 510.0, sr=sr), sr, 3600.0, 14500.0)
+        nl = _bp(rng.normal(0, 1, n), sr, 4200.0, 15000.0)
+        nr = _bp(rng.normal(0, 1, n), sr, 4200.0, 15000.0)
         env = np.minimum(1.0, t / 0.005) * np.exp(-t / (dur * 0.35))
-        left = (0.5 * metal + 0.5 * nl) * env * vel * 0.55
-        right = (0.5 * metal + 0.5 * nr) * env * vel * 0.55
+        left = (0.52 * metal + 0.48 * nl) * env * vel * 0.55
+        right = (0.52 * metal + 0.48 * nr) * env * vel * 0.55
         return np.stack([left.astype(np.float32), right.astype(np.float32)], axis=0)
 
     if v in ("taiko", "cinematic_boom"):
